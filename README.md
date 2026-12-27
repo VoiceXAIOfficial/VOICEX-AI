@@ -1,2 +1,36 @@
-# VOICEX-AI
-AI-powered video translation, Myanmar voice dubbing, and subtitle generation.
+# VoiceX AI
+
+A Telegram Mini App: upload a video, get it back dubbed in Myanmar with Myanmar subtitles.
+
+1. AssemblyAI transcribes the speech with word timings.
+2. OpenAI translates the lines to Burmese.
+3. Gemini speaks them. Neighbouring lines share one request to save quota.
+4. FFmpeg fits the voice to the video and writes an MP4 and SRT.
+
+Users sign in with Telegram only: every API call carries Mini App `initData`, verified against the bot token. Each user sees only their own videos.
+
+## Deploy on Railway
+
+1. Create a service from this repository (the Dockerfile is picked up automatically) and generate a public domain.
+2. Set the variables below, with `APP_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}`. The app then sets the bot's menu button itself.
+3. Open the bot in Telegram, press Start, then the menu button.
+
+Files and history live on the container disk and are cleared on redeploy. To keep them for their full 24 hours, mount a volume at `/app/data`. Run one replica.
+
+| Variable | Default |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN`, `ASSEMBLYAI_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | required |
+| `APP_URL` | unset |
+| `ALLOWED_TELEGRAM_IDS` | everyone (comma-separated user IDs to restrict) |
+| `MAX_JOBS_PER_DAY` | 10 per user |
+| `MAX_UPLOAD_MB` | 100 |
+| `MAX_MINUTES` | 10 |
+| `OPENAI_MODEL` | `gpt-6-luna` |
+
+Gemini's free tier allows about 10 speech requests a day per model, so enable billing for real use.
+
+## Run locally
+
+    npm start
+
+Needs Node 22+, FFmpeg with libass and Noto Sans Myanmar.

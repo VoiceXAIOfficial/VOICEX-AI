@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>VoiceX AI</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>VoiceX <span>AI</span></h1>
+    <p id="greeting">Video in. Myanmar voice and subtitles out.</p>
+  </header>
+
+  <section class="card" id="gate" hidden>
+    <strong>Open in Telegram</strong>
+    <p class="dim" id="gateText">VoiceX AI works as a Telegram Mini App. Open it from the bot's menu button.</p>
+  </section>
+
+  <form class="card" id="form" hidden>
+    <label id="drop">
+      <input type="file" id="file" accept="video/*">
+      <strong id="pick">Choose a video</strong>
+      <small id="limits"></small>
+    </label>
+    <div class="opts">
+      <label>Myanmar voice<select id="voice"><option value="female">Female</option><option value="male">Male</option></select></label>
+      <label>Original audio<select id="background"><option value="low">Quiet underneath</option><option value="medium">Louder underneath</option><option value="off">Remove</option></select></label>
+      <label>Subtitles<select id="burn"><option value="1">On the video</option><option value="0">Separate (can turn off)</option></select></label>
+    </div>
+    <button id="go" disabled>Translate and dub</button>
+    <p class="error" id="formError" role="alert" hidden></p>
+  </form>
+
+  <section class="card" id="history" hidden>
+    <strong>Your videos</strong>
+    <div id="jobs"></div>
+  </section>
+
+  <section class="card" id="progress" hidden aria-live="polite">
+    <strong id="status"></strong>
+    <div class="bar"><i id="fill"></i></div>
+    <ol id="steps">
+      <li data-s="uploading">Uploading</li>
+      <li data-s="listening">Listening to the speech</li>
+      <li data-s="translating">Translating to Myanmar</li>
+      <li data-s="speaking">Recording the Myanmar voice</li>
+      <li data-s="rendering">Building the video</li>
+    </ol>
+  </section>
+
+  <section class="card" id="failed" hidden>
+    <p class="error" id="failText" role="alert"></p>
+    <button class="alt home">Back</button>
+  </section>
+
+  <section id="result" hidden>
+    <div class="card">
+      <video id="video" controls playsinline></video>
+      <div class="row">
+        <button id="send">Send to my chat</button>
+        <button class="alt" id="dlVideo">Download video</button>
+        <button class="alt" id="dlSrt">Download subtitles</button>
+        <button class="alt" id="remove">Delete</button>
+        <button class="alt home">Back</button>
+      </div>
+      <p class="dim" id="note" role="status"></p>
+    </div>
+    <div class="card"><strong>Transcript</strong><div id="lines"></div></div>
+  </section>
+</main>
+</body>
+</html>
