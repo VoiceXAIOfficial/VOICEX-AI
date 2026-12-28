@@ -27,20 +27,52 @@
       <strong id="pick">Choose a video</strong>
       <small id="limits"></small>
     </label>
-    <div id="subs" hidden>
+    <button type="button" class="alt" id="editVideo" disabled>Edit Video</button>
+    <div id="subs" class="editor" role="dialog" aria-modal="true" aria-labelledby="editorTitle" hidden>
+      <div class="editor-header">
+        <button type="button" class="alt" id="closeEditor">Back</button>
+        <strong id="editorTitle">Edit Video</strong>
+        <button type="button" id="saveEditor">Done</button>
+      </div>
       <div id="stage">
         <video id="preview" muted playsinline preload="auto" disableremoteplayback disablepictureinpicture></video>
-        <div id="layer"><div id="sub" hidden></div></div>
+        <div id="layer">
+          <div id="blurRegions"></div>
+          <div id="sub" hidden></div>
+        </div>
       </div>
       <p class="dim" id="previewNote"></p>
-      <div id="sizeRow">
-        <fieldset id="sizes">
-          <legend>Subtitle size</legend>
-          <label><input type="radio" name="size" value="small"><span>Small</span></label>
-          <label><input type="radio" name="size" value="medium" checked><span>Medium</span></label>
-          <label><input type="radio" name="size" value="large"><span>Large</span></label>
-        </fieldset>
-        <button type="button" class="alt" id="resetSub">Reset</button>
+      <div class="editor-controls">
+        <div class="row editor-playback">
+          <button type="button" class="alt" id="previewPlay">Play</button>
+          <span class="dim">Drag the subtitle or a blur area on the video.</span>
+        </div>
+        <section class="editor-tool">
+          <div class="tool-heading"><strong>Blur areas</strong><button type="button" class="alt" id="addBlur">Add blur</button></div>
+          <p class="dim" id="blurHint">Add one or more areas, then drag or resize them on the video.</p>
+          <div id="selectedBlurTools" hidden>
+            <label for="blurStrength">Blur strength <output id="blurStrengthValue">12</output></label>
+            <input id="blurStrength" type="range" min="1" max="40" value="12">
+            <button type="button" class="alt" id="removeBlur">Remove selected area</button>
+          </div>
+        </section>
+        <section class="editor-tool" id="subtitleTool">
+          <div class="tool-heading"><strong>Subtitles</strong><button type="button" class="alt" id="resetSub">Reset</button></div>
+          <fieldset id="sizes">
+            <legend>Text size</legend>
+            <label><input type="radio" name="size" value="small"><span>Small</span></label>
+            <label><input type="radio" name="size" value="medium" checked><span>Medium</span></label>
+            <label><input type="radio" name="size" value="large"><span>Large</span></label>
+          </fieldset>
+          <label for="subtitleWidth">Subtitle box width <output id="subtitleWidthValue">88%</output></label>
+          <input id="subtitleWidth" type="range" min="8" max="100" value="88">
+          <label for="subtitleAlign">Text alignment</label>
+          <select id="subtitleAlign">
+            <option value="left">Left</option>
+            <option value="center" selected>Center</option>
+            <option value="right">Right</option>
+          </select>
+        </section>
       </div>
     </div>
     <div class="opts">

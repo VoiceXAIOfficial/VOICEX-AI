@@ -3,7 +3,8 @@ import { execFile } from "node:child_process";
 import { writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { layout, outputSize, wrap } from "../public/subtitle-layout.js";
+import { layout, outputSize, subtitlePosition, wrap } from "../public/subtitle-layout.js";
+import { videoFilterGraph } from "../public/video-editor.js";
 import { UserError } from "./errors.js";
 import { transcribe } from "./transcribe.js";
 import { translate } from "./translate.js";
@@ -139,7 +140,7 @@ async function buildDub(lines, voice, duration, dir, onProgress) {
 }
 
 /** Subtitle cues of at most two rows; long lines are split across the line's time. */
-function toCues(lines, maxChars) {
+export function toCues(lines, maxChars) {
   return lines.flatMap((l) => {
     const rows = wrap(l.my, maxChars);
     const pages = [];
@@ -161,10 +162,10 @@ function stamp(seconds, sep) {
 }
 
 async function writeSubtitles(lines, width, height, dir, choice) {
-  const { x, y, fontSize, outline, maxChars } = layout(width, height, choice);
+  const { fontSize, outline, maxChars } = layout(width, height, choice);
   const cues = toCues(lines, maxChars);
-  // Anchor the bottom centre of every cue at the chosen point.
-  const position = `{\\an2\\pos(${+(x * width).toFixed(1)},${+(y * height).toFixed(1)})}`;
+  const positioned = subtitlePosition(width, height, choice);
+  const position = `{\\an${positioned.anchor}\\pos(${+positioned.x.toFixed(1)},${+positioned.y.toFixed(1)})\\clip(${+positioned.left.toFixed(1)},0,${+positioned.right.toFixed(1)},${height})}`;
   const srt = cues.map((c, i) => `${i + 1}\n${stamp(c.start, ",")} --> ${stamp(c.end, ",")}\n${c.rows.join("\n")}\n`).join("\n");
   const vtt = "WEBVTT\n\n" + cues.map((c) => `${stamp(c.start, ".")} --> ${stamp(c.end, ".")}\n${c.rows.join("\n")}\n`).join("\n");
   const at = (s) => stamp(s, ".").slice(1, -1); // ASS wants H:MM:SS.cc
@@ -191,22 +192,22 @@ ${cues.map((c) => `Dialogue: 0,${at(c.start)},${at(c.end)},D,${position}${c.rows
 }
 
 /** Mix the Burmese track over the original and write subtitles, with or without burning them in. */
-export async function render({ dir, lines, dub, duration, width, height, background, burn, subtitle }) {
+export async function render({ dir, lines, dub, duration, width, height, background, burn, subtitle, blurRegions = [] }) {
   const { width: w, height: h } = outputSize(width, height);
   await writeSubtitles(lines, w, h, dir, subtitle);
-  const video = [`scale=${w}:${h}`, ...(burn ? ["ass=subtitles.ass"] : []), "format=yuv420p"].join(",");
+  const video = videoFilterGraph(w, h, blurRegions, burn);
   await ffmpeg(
     ["-i", "input", "-i", path.basename(dub),
       "-filter_complex",
-      `[0:v:0]${video}[v];[0:a:0]aresample=48000,volume=${background}[bg];[1:a]aresample=48000[fg];[bg][fg]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]`,
-      "-map", "[v]", "-map", "[a]", "-t", String(duration),
+      `${video};[0:a:0]aresample=48000,volume=${background}[bg];[1:a]aresample=48000[fg];[bg][fg]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]`,
+      "-map", "[video]", "-map", "[a]", "-t", String(duration),
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2",
       "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-movflags", "+faststart", "dubbed.mp4"],
     { cwd: dir },
   );
 }
 
-export async function processVideo({ dir, voice, background, burn, subtitle }, report) {
+export async function processVideo({ dir, voice, background, burn, subtitle, blurRegions }, report) {
   const input = path.join(dir, "input");
   report("listening", 5);
   const { duration, width, height } = await probe(input);
@@ -219,7 +220,7 @@ export async function processVideo({ dir, voice, background, burn, subtitle }, r
   report("speaking", 40);
   const dub = await buildDub(lines, voice, duration, dir, (n, total) => report("speaking", 40 + Math.round((n / total) * 40), lines));
   report("rendering", 85, lines);
-  await render({ dir, lines, dub, duration, width, height, background, burn, subtitle });
+  await render({ dir, lines, dub, duration, width, height, background, burn, subtitle, blurRegions });
   await Promise.all([speech, dub].map((f) => rm(f, { force: true })));
   return lines;
 }
