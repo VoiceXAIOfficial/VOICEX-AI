@@ -47,3 +47,24 @@ video { width: 100%; max-height: 65vh; background: #000; border-radius: 10px; }
 .line .src { color: var(--dim); font-size: 13px; }
 .job span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job span:last-child { color: var(--dim); font-size: 13px; }
+@font-face { font-family: "VoiceX Subtitle"; src: url(/myanmar.ttf) format("truetype"); }
+#subs { margin-top: 14px; }
+#stage { --ratio: 1.7778; position: relative; width: min(100%, calc(60vh * var(--ratio))); aspect-ratio: var(--ratio); margin: 0 auto; background: #000; overflow: hidden; }
+#preview { display: block; width: 100%; height: 100%; max-height: none; border-radius: 0; object-fit: fill; }
+#layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#sub { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; font-family: "VoiceX Subtitle"; color: #fff; -webkit-text-stroke: var(--outline) #000; paint-order: stroke fill; text-shadow: 1px 1px 0 rgb(0 0 0 / .5); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#sub span { white-space: nowrap; }
+/* A larger invisible area, so small text is still easy to grab. */
+#sub::before { content: ""; position: absolute; inset: calc(-18 * var(--px)) calc(-12 * var(--px)); }
+#sub::after { content: ""; position: absolute; inset: calc(-3 * var(--px)) calc(-6 * var(--px)); border: var(--px) dashed rgb(255 255 255 / .7); border-radius: calc(6 * var(--px)); }
+#sub.dragging { cursor: grabbing; }
+#sub.dragging::after { border: calc(2 * var(--px)) solid var(--accent); }
+#previewNote { font-size: 13px; margin: 8px 0; }
+#sizeRow { display: flex; gap: 8px; align-items: flex-end; }
+#sizes { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border: 0; padding: 0; margin: 0; }
+#sizes legend { color: var(--dim); font-size: 13px; padding: 0; margin-bottom: 4px; }
+#sizes label { position: relative; }
+#sizes input { position: absolute; opacity: 0; }
+#sizes span { display: block; text-align: center; padding: 10px 4px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#sizes input:checked + span { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#sizes input:focus-visible + span { outline: 2px solid var(--text); }

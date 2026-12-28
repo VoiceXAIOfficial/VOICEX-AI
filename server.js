@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
+import { placement } from "./public/subtitle-layout.js";
 import { authenticate, checkFile, signFile } from "./src/auth.js";
 import { UserError } from "./src/errors.js";
 import { processVideo } from "./src/pipeline.js";
@@ -118,6 +119,7 @@ async function upload(req, res, url, user) {
         voice: Object.hasOwn(VOICES, q.get("voice")) ? q.get("voice") : "female",
         background: { off: 0, low: 0.1, medium: 0.25 }[q.get("background")] ?? 0.1,
         burn: q.get("burn") !== "0",
+        subtitle: placement(q.get("sx"), q.get("sy"), q.get("size")),
       },
     };
     jobs.set(id, job);
@@ -167,6 +169,9 @@ const PAGES = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
+  "/subtitle-layout.js": ["subtitle-layout.js", "text/javascript; charset=utf-8"],
+  // The export's own font, so the preview has the same letter shapes and widths.
+  "/myanmar.ttf": [process.env.SUBTITLE_FONT || "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf", "font/ttf"],
 };
 const OUTPUTS = {
   "dubbed.mp4": ["video/mp4", ".myanmar.mp4"],
@@ -179,7 +184,7 @@ async function route(req, res) {
   const get = req.method === "GET" || req.method === "HEAD";
   if (get && Object.hasOwn(PAGES, url.pathname)) {
     const [file, type] = PAGES[url.pathname];
-    return sendFile(req, res, path.join(root, "public", file), { "Content-Type": type });
+    return sendFile(req, res, path.resolve(root, "public", file), { "Content-Type": type });
   }
   if (get && url.pathname === "/health") return json(res, 200, { ok: true });
 
