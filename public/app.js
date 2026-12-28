@@ -1,7 +1,12 @@
+import { DEFAULTS, layout, outputSize, placement, wrap } from "./subtitle-layout.js";
+
 const tg = window.Telegram?.WebApp;
 const $ = (id) => document.getElementById(id);
 const sections = ["gate", "form", "history", "progress", "failed", "result"];
-const show = (...names) => sections.forEach((s) => ($(s).hidden = !names.includes(s)));
+const show = (...names) => {
+  sections.forEach((s) => ($(s).hidden = !names.includes(s)));
+  swipes();
+};
 const el = (tag, cls, text = "") => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 let file, current, timer;
 let config = { maxMb: 100, maxMinutes: 10 };
@@ -18,6 +23,134 @@ function formError(text) {
   $("formError").hidden = !text;
 }
 
+// The subtitle preview. Positions are shares of the frame; see subtitle-layout.js.
+const SAMPLE = "ဒါက မြန်မာစာတန်းထိုး နမူနာ ဖြစ်ပါတယ်။ လက်နဲ့ ဖိဆွဲပြီး ကြိုက်တဲ့နေရာကို ရွှေ့နိုင်ပါတယ်။ အရွယ်အစားကိုလည်း ပြောင်းနိုင်ပါတယ်။";
+let choice = savedChoice();
+let frame = null; // size of the exported video, once known
+let drag = null;
+
+function savedChoice() {
+  try {
+    const s = JSON.parse(localStorage.getItem("subtitle"));
+    return placement(s.x, s.y, s.size);
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+function saveChoice() {
+  try {
+    localStorage.setItem("subtitle", JSON.stringify(choice));
+  } catch {} // private browsing: the choice lasts until the app is closed
+}
+
+// Telegram closes or minimises the app on a downward swipe, which would fight the drag.
+function swipes() {
+  if (!tg?.isVersionAtLeast("7.7")) return;
+  if (!$("form").hidden && !$("subs").hidden) tg.disableVerticalSwipes();
+  else tg.enableVerticalSwipes();
+}
+
+function drawSubtitle() {
+  const burn = $("burn").value === "1";
+  $("sub").hidden = !frame || !burn;
+  $("sizeRow").hidden = !burn;
+  $("previewNote").textContent = !burn
+    ? "Separate subtitles are placed by the video player. Choose “On the video” to position them."
+    : $("preview").dataset.broken
+      ? "This phone can't show this video, but you can still place the subtitle."
+      : "Hold the subtitle and drag it. Tap the video to play or pause.";
+  if (!frame) return;
+  // Lay out in the export's pixels, then scale the whole layer down to the preview.
+  const at = layout(frame.width, frame.height, choice);
+  const scale = $("stage").clientWidth / frame.width;
+  if (!scale) return;
+  Object.assign($("layer").style, { width: `${frame.width}px`, height: `${frame.height}px`, transform: `scale(${scale})` });
+  const sub = $("sub");
+  Object.assign(sub.style, {
+    left: `${at.x * frame.width}px`,
+    top: `${at.y * frame.height}px`,
+    // An ASS font size is the whole line height; a CSS one is smaller (this font's line is 2.184em).
+    fontSize: `${at.fontSize / 2.184}px`,
+    lineHeight: `${at.fontSize}px`,
+  });
+  sub.style.setProperty("--outline", `${2 * at.outline}px`);
+  sub.style.setProperty("--px", `${1 / scale}px`); // one pixel on the screen
+  sub.replaceChildren(...wrap(SAMPLE, at.maxChars).slice(0, 2).map((row) => el("span", "", row)));
+}
+
+function showFrame(width, height) {
+  frame = outputSize(width, height);
+  $("stage").style.setProperty("--ratio", frame.width / frame.height);
+  drawSubtitle();
+}
+
+function preview(f) {
+  const video = $("preview");
+  if (video.src) URL.revokeObjectURL(video.src);
+  video.removeAttribute("src");
+  delete video.dataset.broken;
+  frame = null;
+  $("subs").hidden = !f;
+  swipes();
+  if (!f) return video.load();
+  video.onloadedmetadata = () => {
+    if (video.videoWidth) showFrame(video.videoWidth, video.videoHeight);
+    else video.onerror();
+  };
+  video.onerror = () => {
+    video.dataset.broken = "1";
+    showFrame(720, 1280);
+  };
+  video.src = URL.createObjectURL(f);
+  // iPhones show no picture until a video has played.
+  video.play().then(() => video.pause(), () => {});
+  drawSubtitle();
+}
+
+function setUpPreview() {
+  const sub = $("sub");
+  sub.onpointerdown = (e) => {
+    if (drag || !e.isPrimary) return;
+    e.preventDefault();
+    sub.setPointerCapture(e.pointerId);
+    const box = $("stage").getBoundingClientRect();
+    const at = layout(frame.width, frame.height, choice);
+    // Keep the grabbed spot under the finger instead of jumping to it.
+    drag = { id: e.pointerId, box, dx: e.clientX - at.x * box.width, dy: e.clientY - at.y * box.height };
+    sub.classList.add("dragging");
+  };
+  sub.onpointermove = (e) => {
+    if (e.pointerId !== drag?.id) return;
+    const { box, dx, dy } = drag;
+    const at = layout(frame.width, frame.height, { ...choice, x: (e.clientX - dx) / box.width, y: (e.clientY - dy) / box.height });
+    Object.assign(choice, { x: at.x, y: at.y });
+    drawSubtitle();
+  };
+  sub.onpointerup = sub.onpointercancel = sub.onlostpointercapture = (e) => {
+    if (e.pointerId !== drag?.id) return;
+    drag = null;
+    sub.classList.remove("dragging");
+    saveChoice();
+  };
+  sub.oncontextmenu = (e) => e.preventDefault(); // a long press must not open a menu
+  $("preview").onclick = () => ($("preview").paused ? $("preview").play() : $("preview").pause());
+  $("form").querySelector(`[name=size][value=${choice.size}]`).defaultChecked = true;
+  $("sizes").onchange = (e) => {
+    choice.size = e.target.value;
+    saveChoice();
+    drawSubtitle();
+  };
+  $("resetSub").onclick = () => {
+    choice = { ...DEFAULTS };
+    $("form").querySelector(`[name=size][value=${choice.size}]`).checked = true;
+    saveChoice();
+    drawSubtitle();
+  };
+  $("burn").onchange = drawSubtitle;
+  new ResizeObserver(drawSubtitle).observe($("stage"));
+}
+
 function choose(f) {
   formError("");
   file = f;
@@ -27,6 +160,7 @@ function choose(f) {
   }
   $("pick").textContent = file ? `${file.name} (${(file.size / 1e6).toFixed(1)} MB)` : "Choose a video";
   $("go").disabled = !file;
+  preview(file);
 }
 
 function step(name, percent, label) {
@@ -44,7 +178,12 @@ function upload(e) {
   show("progress");
   step("uploading", 0);
   tg.enableClosingConfirmation();
-  const q = new URLSearchParams({ name: file.name, voice: $("voice").value, background: $("background").value, burn: $("burn").value });
+  const q = new URLSearchParams({ name: file.name, voice: $("voice").value, background: $("background").value, burn: $("burn").value, size: choice.size });
+  // Send what the preview shows.
+  const at = frame ? layout(frame.width, frame.height, choice) : choice;
+  q.set("sx", at.x.toFixed(4));
+  q.set("sy", at.y.toFixed(4));
+  $("preview").pause();
   const xhr = new XMLHttpRequest();
   const fail = (text) => {
     tg.disableClosingConfirmation();
@@ -157,6 +296,8 @@ async function home() {
   current = null;
   tg.BackButton.hide();
   $("video").pause();
+  // reset() restores each control's default, so make the current size the default.
+  $("form").querySelector(`[name=size][value=${choice.size}]`).defaultChecked = true;
   $("form").reset();
   choose(null);
   show("form");
@@ -191,6 +332,7 @@ async function start() {
   }
   $("greeting").textContent = `Hi ${config.name}. Video in, Myanmar voice and subtitles out.`;
   $("limits").textContent = `Any language · up to ${config.maxMinutes} minutes and ${config.maxMb} MB`;
+  setUpPreview();
   $("file").onchange = (e) => choose(e.target.files[0]);
   $("form").onsubmit = upload;
   document.querySelectorAll(".home").forEach((b) => (b.onclick = home));

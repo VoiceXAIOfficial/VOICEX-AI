@@ -7,7 +7,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/app.css">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="/app.js" defer></script>
+<script src="/app.js" type="module"></script>
 </head>
 <body>
 <main>
@@ -27,6 +27,22 @@
       <strong id="pick">Choose a video</strong>
       <small id="limits"></small>
     </label>
+    <div id="subs" hidden>
+      <div id="stage">
+        <video id="preview" muted playsinline preload="auto" disableremoteplayback disablepictureinpicture></video>
+        <div id="layer"><div id="sub" hidden></div></div>
+      </div>
+      <p class="dim" id="previewNote"></p>
+      <div id="sizeRow">
+        <fieldset id="sizes">
+          <legend>Subtitle size</legend>
+          <label><input type="radio" name="size" value="small"><span>Small</span></label>
+          <label><input type="radio" name="size" value="medium" checked><span>Medium</span></label>
+          <label><input type="radio" name="size" value="large"><span>Large</span></label>
+        </fieldset>
+        <button type="button" class="alt" id="resetSub">Reset</button>
+      </div>
+    </div>
     <div class="opts">
       <label>Myanmar voice<select id="voice"><option value="female">Female</option><option value="male">Male</option></select></label>
       <label>Original audio<select id="background"><option value="low">Quiet underneath</option><option value="medium">Louder underneath</option><option value="off">Remove</option></select></label>
