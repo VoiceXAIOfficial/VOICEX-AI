@@ -10,6 +10,7 @@ import { authenticate, checkFile, signFile } from "./src/auth.js";
 import { UserError } from "./src/errors.js";
 import { processVideo } from "./src/pipeline.js";
 import { VOICES } from "./src/speak.js";
+import { LANGUAGES } from "./src/transcribe.js";
 import { sendVideo, setMenuButton } from "./src/telegram.js";
 
 const root = import.meta.dirname;
@@ -117,6 +118,7 @@ async function upload(req, res, url, user) {
       progress: 0,
       options: {
         voice: Object.hasOwn(VOICES, q.get("voice")) ? q.get("voice") : "female",
+        language: LANGUAGES.has(q.get("language")) ? q.get("language") : "auto",
         background: { off: 0, low: 0.1, medium: 0.25 }[q.get("background")] ?? 0.1,
         burn: q.get("burn") !== "0",
         subtitle: placement(q.get("sx"), q.get("sy"), q.get("size")),

@@ -59,7 +59,7 @@ function drawSubtitle() {
     ? "Separate subtitles are placed by the video player. Choose “On the video” to position them."
     : $("preview").dataset.broken
       ? "This phone can't show this video, but you can still place the subtitle."
-      : "Hold the subtitle and drag it. Tap the video to play or pause.";
+      : "Hold the subtitle and drag it. Use the video controls to play or pause.";
   if (!frame) return;
   // Lay out in the export's pixels, then scale the whole layer down to the preview.
   const at = layout(frame.width, frame.height, choice);
@@ -103,8 +103,6 @@ function preview(f) {
     showFrame(720, 1280);
   };
   video.src = URL.createObjectURL(f);
-  // iPhones show no picture until a video has played.
-  video.play().then(() => video.pause(), () => {});
   drawSubtitle();
 }
 
@@ -134,7 +132,6 @@ function setUpPreview() {
     saveChoice();
   };
   sub.oncontextmenu = (e) => e.preventDefault(); // a long press must not open a menu
-  $("preview").onclick = () => ($("preview").paused ? $("preview").play() : $("preview").pause());
   $("form").querySelector(`[name=size][value=${choice.size}]`).defaultChecked = true;
   $("sizes").onchange = (e) => {
     choice.size = e.target.value;
@@ -178,7 +175,7 @@ function upload(e) {
   show("progress");
   step("uploading", 0);
   tg.enableClosingConfirmation();
-  const q = new URLSearchParams({ name: file.name, voice: $("voice").value, background: $("background").value, burn: $("burn").value, size: choice.size });
+  const q = new URLSearchParams({ name: file.name, voice: $("voice").value, language: $("language").value, background: $("background").value, burn: $("burn").value, size: choice.size });
   // Send what the preview shows.
   const at = frame ? layout(frame.width, frame.height, choice) : choice;
   q.set("sx", at.x.toFixed(4));

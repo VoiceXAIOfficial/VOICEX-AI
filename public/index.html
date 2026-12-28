@@ -21,7 +21,8 @@
     <p class="dim" id="gateText">VoiceX AI works as a Telegram Mini App. Open it from the bot's menu button.</p>
   </section>
 
-  <form class="card" id="form" hidden>
+  <form id="form" hidden>
+    <section class="card">
     <label id="drop">
       <input type="file" id="file" accept="video/*">
       <strong id="pick">Choose a video</strong>
@@ -29,7 +30,7 @@
     </label>
     <div id="subs" hidden>
       <div id="stage">
-        <video id="preview" muted playsinline preload="auto" disableremoteplayback disablepictureinpicture></video>
+        <video id="preview" muted playsinline preload="metadata" controls></video>
         <div id="layer"><div id="sub" hidden></div></div>
       </div>
       <p class="dim" id="previewNote"></p>
@@ -43,13 +44,25 @@
         <button type="button" class="alt" id="resetSub">Reset</button>
       </div>
     </div>
-    <div class="opts">
-      <label>Myanmar voice<select id="voice"><option value="female">Female</option><option value="male">Male</option></select></label>
-      <label>Original audio<select id="background"><option value="low">Quiet underneath</option><option value="medium">Louder underneath</option><option value="off">Remove</option></select></label>
-      <label>Subtitles<select id="burn"><option value="1">On the video</option><option value="0">Separate (can turn off)</option></select></label>
+    </section>
+    <section class="card">
+    <div class="settings">
+      <strong>Video Settings</strong>
+      <label class="setting-row"><span>Myanmar Voice</span><select id="voice"><option value="female">Female</option><option value="male">Male</option></select></label>
+      <label class="setting-row"><span>Original Video Language</span><select id="language">
+        <option value="auto">Detect from video</option>
+        <option value="zh">Chinese</option>
+        <option value="th">Thai</option>
+        <option value="en">English</option>
+        <option value="ko">Korean</option>
+        <option value="ja">Japanese</option>
+      </select></label>
+      <label class="setting-row"><span>Original audio</span><select id="background"><option value="low">Quiet underneath</option><option value="medium">Louder underneath</option><option value="off">Remove</option></select></label>
+      <label class="setting-row"><span>Subtitles</span><select id="burn"><option value="1">On the video</option><option value="0">Separate (can turn off)</option></select></label>
     </div>
     <button id="go" disabled>Translate and dub</button>
     <p class="error" id="formError" role="alert" hidden></p>
+    </section>
   </form>
 
   <section class="card" id="history" hidden>

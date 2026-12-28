@@ -206,13 +206,13 @@ export async function render({ dir, lines, dub, duration, width, height, backgro
   );
 }
 
-export async function processVideo({ dir, voice, background, burn, subtitle }, report) {
+export async function processVideo({ dir, voice, language, background, burn, subtitle }, report) {
   const input = path.join(dir, "input");
   report("listening", 5);
   const { duration, width, height } = await probe(input);
   const speech = path.join(dir, "speech.mp3");
   await ffmpeg(["-i", input, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", speech]);
-  const heard = toLines(await transcribe(speech));
+  const heard = toLines(await transcribe(speech, language));
   if (!heard.length) throw new UserError("I could not hear any speech in that video.");
   report("translating", 25);
   const lines = await translate(heard);

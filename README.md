@@ -9,6 +9,8 @@ A Telegram Mini App: upload a video, get it back dubbed in Myanmar with Myanmar 
 
 Before uploading, drag the sample subtitle anywhere on the video preview and pick Small, Medium or Large (default: bottom centre, Medium). The exported MP4 uses the same position and size; `public/subtitle-layout.js` computes both. Separate (not burned-in) subtitles are placed by the video player.
 
+Choose a Myanmar voice and the original video language before uploading. Language detection is selected by default; Chinese, Thai, English, Korean or Japanese can also be chosen for transcription.
+
 Users sign in with Telegram only: every API call carries Mini App `initData`, verified against the bot token. Each user sees only their own videos.
 
 ## Deploy on Railway

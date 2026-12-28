@@ -4,8 +4,17 @@ import { UserError } from "./errors.js";
 import { key, request } from "./http.js";
 
 const API = "https://api.assemblyai.com/v2";
+export const LANGUAGES = new Set(["auto", "zh", "th", "en", "ko", "ja"]);
 
-export async function transcribe(audioFile) {
+export function transcriptionOptions(language) {
+  const selected = LANGUAGES.has(language) ? language : "auto";
+  return {
+    ...(selected === "auto" ? { language_detection: true } : { language_code: selected, language_detection: false }),
+    speech_models: ["assemblyai-stt-3-7", "universal-2"],
+  };
+}
+
+export async function transcribe(audioFile, language = "auto") {
   const authorization = key("ASSEMBLYAI_API_KEY");
   const { upload_url } = await request("AssemblyAI", `${API}/upload`, {
     method: "POST",
@@ -16,7 +25,7 @@ export async function transcribe(audioFile) {
   let job = await request("AssemblyAI", `${API}/transcript`, {
     method: "POST",
     headers: { authorization, "content-type": "application/json" },
-    body: JSON.stringify({ audio_url: upload_url, language_detection: true, speech_models: ["assemblyai-stt-3-7", "universal-2"] }),
+    body: JSON.stringify({ audio_url: upload_url, ...transcriptionOptions(language) }),
   });
   const deadline = Date.now() + 8 * 60_000;
   while (job.status !== "completed") {

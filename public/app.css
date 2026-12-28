@@ -23,8 +23,9 @@ header p { margin: 4px 0 0; color: var(--dim); }
 #drop:focus-within { border-color: var(--accent); }
 #drop small { display: block; color: var(--dim); margin-top: 4px; }
 #file { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 14px 0; }
-.opts label { color: var(--dim); font-size: 13px; }
+.settings { display: grid; gap: 10px; margin: 18px 0; }
+.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; align-items: center; color: var(--dim); font-size: 13px; }
+.setting-row select { margin: 0; }
 select { width: 100%; margin-top: 4px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
 button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 10px; padding: 12px 16px; font: 600 15px system-ui; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
@@ -50,9 +51,9 @@ video { width: 100%; max-height: 65vh; background: #000; border-radius: 10px; }
 @font-face { font-family: "VoiceX Subtitle"; src: url(/myanmar.ttf) format("truetype"); }
 #subs { margin-top: 14px; }
 #stage { --ratio: 1.7778; position: relative; width: min(100%, calc(60vh * var(--ratio))); aspect-ratio: var(--ratio); margin: 0 auto; background: #000; overflow: hidden; }
-#preview { display: block; width: 100%; height: 100%; max-height: none; border-radius: 0; object-fit: fill; }
-#layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-#sub { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; font-family: "VoiceX Subtitle"; color: #fff; -webkit-text-stroke: var(--outline) #000; paint-order: stroke fill; text-shadow: 1px 1px 0 rgb(0 0 0 / .5); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#preview { display: block; width: 100%; height: 100%; max-height: none; border-radius: 0; object-fit: contain; }
+#layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+#sub { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; font-family: "VoiceX Subtitle"; color: #fff; -webkit-text-stroke: var(--outline) #000; paint-order: stroke fill; text-shadow: 1px 1px 0 rgb(0 0 0 / .5); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; pointer-events: auto; }
 #sub span { white-space: nowrap; }
 /* A larger invisible area, so small text is still easy to grab. */
 #sub::before { content: ""; position: absolute; inset: calc(-18 * var(--px)) calc(-12 * var(--px)); }
