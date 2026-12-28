@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { UserError } from "./errors.js";
 import { transcribe } from "./transcribe.js";
 import { translate } from "./translate.js";
-import { synthesize } from "./speak.js";
+import { MAX_CHARS, synthesize } from "./speak.js";
 
 const run = promisify(execFile);
 const RATE = 24000; // TTS sample rate
@@ -61,14 +61,15 @@ export function toLines(words) {
 }
 
 /**
- * Speak neighbouring lines in one request. It sounds more continuous and uses far fewer
- * text-to-speech calls, which Gemini limits per day.
+ * Speak neighbouring lines in one request, up to the speech API's text limit.
+ * It sounds more continuous and uses fewer calls.
  */
 export function toBlocks(lines) {
   const blocks = [];
   for (const line of lines) {
     const block = blocks[blocks.length - 1];
-    if (block && line.start - block.end < 1.2 && line.end - block.start <= 25) {
+    const fits = block && [...block.lines, line].map((l) => l.my).join(" ").length <= MAX_CHARS;
+    if (fits && line.start - block.end < 1.2 && line.end - block.start <= 25) {
       block.lines.push(line);
       block.end = line.end;
     } else blocks.push({ start: line.start, end: line.end, lines: [line] });
