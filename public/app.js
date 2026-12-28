@@ -1,4 +1,14 @@
-import { DEFAULTS, layout, outputSize, placement, resizeSubtitleBox, wrap } from "./subtitle-layout.js";
+import {
+  DEFAULTS,
+  layout,
+  nearestPosition,
+  outputSize,
+  placement,
+  positionCenter,
+  resizeSubtitleBox,
+  setSubtitleBoxDimension,
+  wrap,
+} from "./subtitle-layout.js";
 import { DEFAULT_BLUR_STRENGTH, MAX_BLUR_REGIONS, normalizeBlurRegions } from "./video-editor.js";
 
 const tg = window.Telegram?.WebApp;
@@ -33,7 +43,7 @@ let drag = null;
 function savedChoice() {
   try {
     const s = JSON.parse(localStorage.getItem("subtitle"));
-    return placement(s.x, s.y, s.size, s.width, s.align);
+    return placement(s.x, s.y, s.size, s.width, s.align, s.height, s.position, s.visible, s.fontScale);
   } catch {
     return { ...DEFAULTS };
   }
@@ -45,6 +55,23 @@ function saveChoice() {
   } catch {} // private browsing: the choice lasts until the app is closed
 }
 
+function syncSubtitleControls() {
+  const at = layout(frame?.width || 100, frame?.height || 100, choice);
+  document.querySelectorAll('input[name="subtitlePosition"]').forEach((input) => {
+    input.checked = input.value === choice.position;
+  });
+  document.querySelectorAll('input[name="subtitleAlignment"]').forEach((input) => {
+    input.checked = input.value === choice.align;
+  });
+  $("subtitleFontSize").value = String(Math.round(at.fontScale * 100));
+  $("subtitleFontSizeValue").value = `${Math.round(at.fontScale * 100)}%`;
+  $("subtitleWidth").value = String(Math.round(at.boxWidth * 100));
+  $("subtitleWidthValue").value = `${Math.round(at.boxWidth * 100)}%`;
+  $("subtitleHeight").value = String(Math.round(at.boxHeight * 100));
+  $("subtitleHeightValue").value = `${Math.round(at.boxHeight * 100)}%`;
+  $("addSubtitle").hidden = choice.visible;
+}
+
 // Telegram closes or minimises the app on a downward swipe, which would fight the drag.
 function swipes() {
   if (!tg?.isVersionAtLeast("7.7")) return;
@@ -52,7 +79,7 @@ function swipes() {
   else tg.enableVerticalSwipes();
 }
 
-function beginSubtitleResize(e, side) {
+function beginSubtitleGesture(e, mode) {
   if (gesture || !e.isPrimary || !frame) return;
   e.preventDefault();
   e.stopPropagation();
@@ -62,33 +89,63 @@ function beginSubtitleResize(e, side) {
   gesture = {
     id: e.pointerId,
     node: sub,
-    mode: `resize-${side}`,
+    mode,
     box,
     startX: e.clientX,
-    startChoice: { ...choice, x: at.x, width: at.boxWidth },
+    startY: e.clientY,
+    dx: e.clientX - (box.left + at.x * box.width),
+    dy: e.clientY - (box.top + at.y * box.height),
+    startChoice: { ...choice, x: at.x, y: at.y, width: at.boxWidth, height: at.boxHeight },
   };
   sub.setPointerCapture(e.pointerId);
   sub.classList.add("dragging");
 }
 
-function subtitleResizeHandle(side) {
-  const handle = el("button", `subtitle-resize ${side}`, "↔");
+function subtitleControl(cls, label, icon, mode) {
+  const control = el("button", cls, icon);
+  control.type = "button";
+  control.setAttribute("aria-label", label);
+  control.title = label;
+  control.onpointerdown = (e) => beginSubtitleGesture(e, mode);
+  return control;
+}
+
+function subtitleDeleteControl() {
+  const control = el("button", "subtitle-delete", "×");
+  control.type = "button";
+  control.setAttribute("aria-label", "Remove subtitle overlay");
+  control.title = "Remove subtitle overlay";
+  control.onpointerdown = (e) => e.stopPropagation();
+  control.onclick = (e) => {
+    e.stopPropagation();
+    choice.visible = false;
+    saveChoice();
+    drawSubtitle();
+  };
+  return control;
+}
+
+function subtitleResizeHandle(direction) {
+  const handle = el("button", `subtitle-resize ${direction}`, "●");
   handle.type = "button";
-  handle.setAttribute("aria-label", `Resize subtitle width from ${side}`);
-  handle.title = `Resize subtitle width from ${side}`;
-  handle.onpointerdown = (e) => beginSubtitleResize(e, side);
+  handle.setAttribute("aria-label", `Resize subtitle box ${direction}`);
+  handle.title = `Resize subtitle box ${direction}`;
+  handle.onpointerdown = (e) => beginSubtitleGesture(e, `resize-${direction}`);
   return handle;
 }
 
 function drawSubtitle() {
   const burn = $("burn").value === "1";
-  $("sub").hidden = !frame || !burn;
+  $("sub").hidden = !frame || !burn || !choice.visible;
   $("subtitleTool").hidden = !burn;
+  $("addSubtitle").hidden = choice.visible;
   $("previewNote").textContent = !burn
     ? "Separate subtitles are placed by the video player. Choose “On the video” to position them."
+    : !choice.visible
+      ? "Subtitle overlay hidden. Add it again without changing transcription or timing."
     : $("preview").dataset.broken
       ? "This phone can't show this video, but you can still place the subtitle."
-      : "Hold the subtitle and drag it. Tap the video to play or pause.";
+      : "Drag the center control to move the subtitle. Drag a handle to resize.";
   if (!frame) return;
   const at = layout(frame.width, frame.height, choice);
   const scale = $("stage").clientWidth / frame.width;
@@ -96,34 +153,31 @@ function drawSubtitle() {
   Object.assign($("layer").style, { width: `${frame.width}px`, height: `${frame.height}px`, transform: `scale(${scale})` });
   const sub = $("sub");
   Object.assign(sub.style, {
-    left: `${(at.x - at.boxWidth / 2) * frame.width}px`,
+    left: `${at.x * frame.width}px`,
     top: `${at.y * frame.height}px`,
     width: `${at.boxWidth * frame.width}px`,
-    transform: "translateY(-100%)",
+    height: `${at.boxHeight * frame.height}px`,
+    transform: "translate(-50%, -50%)",
     textAlign: at.align,
     alignItems: "stretch",
-    fontSize: `${at.fontSize / 2.184}px`,
-    lineHeight: `${at.fontSize}px`,
+    fontSize: `${at.fontSize}px`,
+    lineHeight: `${at.fontSize * 1.2}px`,
   });
   sub.style.setProperty("--outline", `${2 * at.outline}px`);
   sub.style.setProperty("--px", `${1 / scale}px`);
-  const stageWidth = $("stage").clientWidth;
-  const boxWidth = at.boxWidth * stageWidth;
-  const handleSize = Math.min(44, Math.max(20, boxWidth));
-  const halfHandle = handleSize / 2;
-  const boxLeft = (at.x - at.boxWidth / 2) * stageWidth;
-  const boxRight = (at.x + at.boxWidth / 2) * stageWidth;
-  const leftInset = boxWidth >= handleSize * 2 ? Math.max(0, halfHandle - boxLeft) : 0;
-  const rightInset = boxWidth >= handleSize * 2 ? Math.max(0, boxRight - stageWidth + halfHandle) : 0;
-  sub.style.setProperty("--subtitle-handle-size", `${handleSize / scale}px`);
+  sub.style.setProperty("--subtitle-handle-size", `${44 / scale}px`);
+  sub.style.setProperty("--subtitle-move-size", `${44 / scale}px`);
+  sub.style.setProperty("--subtitle-delete-size", `${38 / scale}px`);
   const lines = el("div", "subtitle-lines");
   lines.style.alignItems = at.align === "left" ? "flex-start" : at.align === "right" ? "flex-end" : "center";
-  lines.append(...wrap(SAMPLE, at.maxChars).slice(0, 2).map((row) => el("span", "", row)));
-  const leftHandle = subtitleResizeHandle("left");
-  const rightHandle = subtitleResizeHandle("right");
-  leftHandle.style.left = `${leftInset / scale}px`;
-  rightHandle.style.right = `${rightInset / scale}px`;
-  sub.replaceChildren(lines, leftHandle, rightHandle);
+  lines.style.justifyContent = at.position === "top" ? "flex-start" : at.position === "middle" ? "center" : "flex-end";
+  lines.append(...wrap(SAMPLE, at.maxChars).slice(0, at.maxRows).map((row) => el("span", "", row)));
+  sub.replaceChildren(
+    lines,
+    ...["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((direction) => subtitleResizeHandle(direction)),
+    subtitleControl("subtitle-move", "Move subtitle box", "✥", "move"),
+    subtitleDeleteControl(),
+  );
 }
 
 function showFrame(width, height) {
@@ -310,37 +364,25 @@ function addBlur() {
 
 function setUpPreview() {
   const sub = $("sub");
-  $("subtitleWidth").value = String(Math.round(choice.width * 100));
-  $("subtitleWidthValue").value = `${Math.round(choice.width * 100)}%`;
-  $("subtitleAlign").value = choice.align;
+  syncSubtitleControls();
   sub.onpointerdown = (e) => {
-    if (gesture || !e.isPrimary || !frame) return;
-    e.preventDefault();
-    const box = $("stage").getBoundingClientRect();
-    const at = layout(frame.width, frame.height, choice);
-    gesture = {
-      id: e.pointerId,
-      node: sub,
-      mode: "move",
-      box,
-      startX: e.clientX,
-      startY: e.clientY,
-      dx: e.clientX - (box.left + at.x * box.width),
-      dy: e.clientY - (box.top + at.y * box.height),
-    };
-    sub.setPointerCapture(e.pointerId);
-    sub.classList.add("dragging");
+    if (e.target.closest("button")) return;
+    beginSubtitleGesture(e, "move");
   };
   sub.onpointermove = (e) => {
     const active = gesture;
     if (e.pointerId !== active?.id || active.node !== sub) return;
     const { box } = active;
-    if (active.mode === "resize-left" || active.mode === "resize-right") {
-      const resized = resizeSubtitleBox(active.startChoice, active.mode.slice("resize-".length), (e.clientX - active.startX) / box.width);
-      Object.assign(choice, { x: resized.x, width: resized.width });
-      const percent = Math.round(choice.width * 100);
-      $("subtitleWidth").value = String(percent);
-      $("subtitleWidthValue").value = `${percent}%`;
+    if (active.mode.startsWith("resize-")) {
+      const direction = active.mode.slice("resize-".length);
+      const resized = resizeSubtitleBox(
+        active.startChoice,
+        direction,
+        (e.clientX - active.startX) / box.width,
+        (e.clientY - active.startY) / box.height,
+      );
+      Object.assign(choice, { x: resized.x, y: resized.y, width: resized.width, height: resized.height });
+      syncSubtitleControls();
       drawSubtitle();
       return;
     }
@@ -350,7 +392,8 @@ function setUpPreview() {
       x: (e.clientX - dx - box.left) / box.width,
       y: (e.clientY - dy - box.top) / box.height,
     });
-    Object.assign(choice, { x: at.x, y: at.y });
+    Object.assign(choice, { x: at.x, y: at.y, position: nearestPosition(at.y) });
+    syncSubtitleControls();
     drawSubtitle();
   };
   sub.onpointerup = sub.onpointercancel = endEditorGesture;
@@ -372,29 +415,50 @@ function setUpPreview() {
     $("blurStrengthValue").value = e.target.value;
     blurStyle($("blurRegions").children[selectedBlur], region);
   };
-  $("form").querySelector(`[name=size][value=${choice.size}]`).defaultChecked = true;
-  $("sizes").onchange = (e) => {
-    choice.size = e.target.value;
+  $("subtitlePosition").onchange = (e) => {
+    if (e.target.name !== "subtitlePosition") return;
+    choice.position = e.target.value;
+    choice.y = positionCenter(choice.position);
+    const at = layout(frame?.width || 100, frame?.height || 100, choice);
+    Object.assign(choice, { x: at.x, y: at.y });
+    syncSubtitleControls();
+    saveChoice();
+    drawSubtitle();
+  };
+  $("subtitleFontSize").oninput = (e) => {
+    choice.fontScale = Number(e.target.value) / 100;
+    $("subtitleFontSizeValue").value = `${e.target.value}%`;
     saveChoice();
     drawSubtitle();
   };
   $("subtitleWidth").oninput = (e) => {
-    choice.width = Number(e.target.value) / 100;
-    $("subtitleWidthValue").value = `${e.target.value}%`;
+    choice = setSubtitleBoxDimension(choice, "width", Number(e.target.value) / 100);
+    syncSubtitleControls();
     saveChoice();
     drawSubtitle();
   };
-  $("subtitleAlign").onchange = (e) => {
+  $("subtitleHeight").oninput = (e) => {
+    choice = setSubtitleBoxDimension(choice, "height", Number(e.target.value) / 100);
+    syncSubtitleControls();
+    saveChoice();
+    drawSubtitle();
+  };
+  $("subtitleAlignment").onchange = (e) => {
+    if (e.target.name !== "subtitleAlignment") return;
     choice.align = e.target.value;
+    syncSubtitleControls();
     saveChoice();
     drawSubtitle();
   };
   $("resetSub").onclick = () => {
     choice = { ...DEFAULTS };
-    $("form").querySelector(`[name=size][value=${choice.size}]`).checked = true;
-    $("subtitleWidth").value = String(Math.round(choice.width * 100));
-    $("subtitleWidthValue").value = `${Math.round(choice.width * 100)}%`;
-    $("subtitleAlign").value = choice.align;
+    syncSubtitleControls();
+    saveChoice();
+    drawSubtitle();
+  };
+  $("addSubtitle").onclick = () => {
+    choice.visible = true;
+    syncSubtitleControls();
     saveChoice();
     drawSubtitle();
   };
@@ -440,8 +504,12 @@ function upload(e) {
     background: $("background").value,
     burn: $("burn").value,
     size: choice.size,
+    fontScale: choice.fontScale.toFixed(3),
     sw: choice.width.toFixed(4),
+    sh: choice.height.toFixed(4),
     align: choice.align,
+    position: choice.position,
+    visible: choice.visible ? "1" : "0",
     blur: JSON.stringify(blurRegions),
   });
   // Send what the preview shows.
@@ -562,12 +630,8 @@ async function home() {
   tg.BackButton.hide();
   closeEditor();
   $("video").pause();
-  // reset() restores each control's default, so make the current size the default.
-  $("form").querySelector(`[name=size][value=${choice.size}]`).defaultChecked = true;
   $("form").reset();
-  $("subtitleWidth").value = String(Math.round(choice.width * 100));
-  $("subtitleWidthValue").value = `${Math.round(choice.width * 100)}%`;
-  $("subtitleAlign").value = choice.align;
+  syncSubtitleControls();
   choose(null);
   show("form");
   try {

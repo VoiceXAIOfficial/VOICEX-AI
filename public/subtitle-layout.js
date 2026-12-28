@@ -2,22 +2,43 @@
 
 // Text height as a share of the video's shorter side.
 export const SIZES = { small: 0.042, medium: 0.055, large: 0.085 };
-// x is the centre of the subtitle and y its bottom edge, as shares of the frame.
-export const DEFAULTS = { x: 0.5, y: 0.95, size: "medium", width: 0.88, align: "center" };
+export const POSITIONS = ["top", "middle", "bottom"];
+export const DEFAULTS = {
+  x: 0.5,
+  y: 0.8,
+  size: "medium",
+  fontScale: 1,
+  width: 0.8,
+  height: 0.2,
+  align: "center",
+  position: "bottom",
+  visible: true,
+};
 export const ALIGNMENTS = ["left", "center", "right"];
 
 const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
+const MIN_BOX_SIZE = 0.08;
+export const positionCenter = (position) => ({ top: 0.2, middle: 0.5, bottom: 0.8 })[position] ?? DEFAULTS.y;
+const numberOr = (value, fallback) =>
+  value !== null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : fallback;
 
 /** A choice from untrusted values; anything missing or invalid becomes the default. */
-export function placement(x, y, size, width, align) {
-  const share = (v, fallback) => (v !== null && v !== "" && Number.isFinite(Number(v)) ? clamp(Number(v), 0, 1) : fallback);
-  const boxWidth = width !== null && width !== "" && Number.isFinite(Number(width)) ? clamp(Number(width), 0.08, 1) : DEFAULTS.width;
+export function placement(x, y, size, width, align, height, position, visible, fontScale) {
+  const boxWidth = clamp(numberOr(width, DEFAULTS.width), MIN_BOX_SIZE, 1);
+  const boxHeight = clamp(numberOr(height, DEFAULTS.height), MIN_BOX_SIZE, 1);
+  const selectedSize = Object.hasOwn(SIZES, size) ? size : DEFAULTS.size;
+  const legacyScale = SIZES[selectedSize] / SIZES.medium;
+  const normalizedPosition = POSITIONS.includes(position) ? position : DEFAULTS.position;
   return {
-    x: share(x, DEFAULTS.x),
-    y: share(y, DEFAULTS.y),
-    size: Object.hasOwn(SIZES, size) ? size : DEFAULTS.size,
+    x: clamp(numberOr(x, DEFAULTS.x), boxWidth / 2, 1 - boxWidth / 2),
+    y: clamp(numberOr(y, positionCenter(normalizedPosition)), boxHeight / 2, 1 - boxHeight / 2),
+    size: selectedSize,
+    fontScale: clamp(numberOr(fontScale, legacyScale), 0.5, 2),
     width: boxWidth,
+    height: boxHeight,
     align: ALIGNMENTS.includes(align) ? align : DEFAULTS.align,
+    position: normalizedPosition,
+    visible: visible !== false && visible !== "false" && visible !== "0",
   };
 }
 
@@ -27,46 +48,77 @@ export function outputSize(width, height) {
   return { width: 2 * Math.round((width * scale) / 2), height: 2 * Math.round((height * scale) / 2) };
 }
 
-/** Fit a choice to a frame, keeping two rows of text inside it. */
+/** Fit a subtitle box and its text to a frame. */
 export function layout(width, height, choice = DEFAULTS) {
-  const fontSize = Math.round(Math.min(width, height) * SIZES[choice.size]);
+  const legacyScale = SIZES[Object.hasOwn(SIZES, choice.size) ? choice.size : DEFAULTS.size] / SIZES.medium;
+  const fontScale = clamp(numberOr(choice.fontScale, legacyScale), 0.5, 2);
+  const fontSize = Math.round(Math.min(width, height) * SIZES.medium * fontScale);
   const outline = Math.max(2, Math.round(fontSize / 12));
-  const requestedWidth = Number(choice.width);
-  const boxWidth = clamp(Number.isFinite(requestedWidth) ? requestedWidth : DEFAULTS.width, 0.08, 1);
-  const x = clamp(choice.x, boxWidth / 2, 1 - boxWidth / 2);
-  const y = clamp(choice.y, (2 * fontSize + outline) / height, 1 - outline / height);
+  const boxWidth = clamp(numberOr(choice.width, DEFAULTS.width), MIN_BOX_SIZE, 1);
+  const boxHeight = clamp(numberOr(choice.height, DEFAULTS.height), MIN_BOX_SIZE, 1);
+  const x = clamp(numberOr(choice.x, DEFAULTS.x), boxWidth / 2, 1 - boxWidth / 2);
+  const y = clamp(numberOr(choice.y, positionCenter(choice.position)), boxHeight / 2, 1 - boxHeight / 2);
   const maxChars = Math.max(2, Math.floor((boxWidth * width) / (fontSize * 0.75)));
   const align = ALIGNMENTS.includes(choice.align) ? choice.align : DEFAULTS.align;
-  return { x, y, fontSize, outline, maxChars, boxWidth, align };
+  const position = POSITIONS.includes(choice.position) ? choice.position : DEFAULTS.position;
+  const maxRows = Math.max(1, Math.floor((boxHeight * height) / (fontSize * 1.2)));
+  return { x, y, fontSize, fontScale, outline, maxChars, maxRows, boxWidth, boxHeight, align, position };
 }
 
-/** Resize one side of the subtitle box while keeping its opposite edge fixed. */
-export function resizeSubtitleBox(choice, side, delta) {
-  const width = clamp(Number.isFinite(Number(choice.width)) ? Number(choice.width) : DEFAULTS.width, 0.08, 1);
-  const rawX = Number.isFinite(Number(choice.x)) ? Number(choice.x) : DEFAULTS.x;
-  const center = clamp(rawX, width / 2, 1 - width / 2);
-  const left = center - width / 2;
-  const right = center + width / 2;
-  const movement = Number.isFinite(Number(delta)) ? Number(delta) : 0;
+export function nearestPosition(y) {
+  return y < 1 / 3 ? "top" : y > 2 / 3 ? "bottom" : "middle";
+}
 
-  if (side === "left") {
-    const nextLeft = clamp(left + movement, 0, right - 0.08);
-    return { ...choice, x: (nextLeft + right) / 2, width: right - nextLeft };
+/** Adjust one box dimension while keeping its center fixed. */
+export function setSubtitleBoxDimension(choice, dimension, value) {
+  if (dimension !== "width" && dimension !== "height") {
+    throw new RangeError("Subtitle box dimension must be width or height.");
   }
-  if (side === "right") {
-    const nextRight = clamp(right + movement, left + 0.08, 1);
-    return { ...choice, x: (left + nextRight) / 2, width: nextRight - left };
+  const width = clamp(numberOr(choice.width, DEFAULTS.width), MIN_BOX_SIZE, 1);
+  const height = clamp(numberOr(choice.height, DEFAULTS.height), MIN_BOX_SIZE, 1);
+  const x = clamp(numberOr(choice.x, DEFAULTS.x), width / 2, 1 - width / 2);
+  const y = clamp(numberOr(choice.y, positionCenter(choice.position)), height / 2, 1 - height / 2);
+  const center = dimension === "width" ? x : y;
+  const maxSize = Math.min(1, center * 2, (1 - center) * 2);
+  const nextSize = clamp(numberOr(value, dimension === "width" ? width : height), MIN_BOX_SIZE, maxSize);
+  return { ...choice, x, y, width: dimension === "width" ? nextSize : width, height: dimension === "height" ? nextSize : height };
+}
+
+/** Resize symmetrically around the subtitle box center. */
+export function resizeSubtitleBox(choice, handle, deltaX, deltaY) {
+  if (!/^(n|e|s|w|ne|nw|se|sw)$/.test(handle)) {
+    throw new RangeError("Subtitle resize handle is invalid.");
   }
-  throw new RangeError("Subtitle resize side must be left or right.");
+  const width = clamp(numberOr(choice.width, DEFAULTS.width), MIN_BOX_SIZE, 1);
+  const height = clamp(numberOr(choice.height, DEFAULTS.height), MIN_BOX_SIZE, 1);
+  const x = clamp(numberOr(choice.x, DEFAULTS.x), width / 2, 1 - width / 2);
+  const y = clamp(numberOr(choice.y, positionCenter(choice.position)), height / 2, 1 - height / 2);
+  const dx = numberOr(deltaX, 0);
+  const dy = numberOr(deltaY, 0);
+  const maxWidth = Math.min(1, x * 2, (1 - x) * 2);
+  const maxHeight = Math.min(1, y * 2, (1 - y) * 2);
+  const nextWidth = /e/.test(handle) ? width + 2 * dx : /w/.test(handle) ? width - 2 * dx : width;
+  const nextHeight = /s/.test(handle) ? height + 2 * dy : /n/.test(handle) ? height - 2 * dy : height;
+  return {
+    ...choice,
+    x,
+    y,
+    width: clamp(nextWidth, MIN_BOX_SIZE, maxWidth),
+    height: clamp(nextHeight, MIN_BOX_SIZE, maxHeight),
+  };
 }
 
 export function subtitlePosition(width, height, choice = DEFAULTS) {
   const at = layout(width, height, choice);
-  const anchor = { left: 1, center: 2, right: 3 }[at.align];
+  const horizontalAnchor = { left: 1, center: 2, right: 3 }[at.align];
+  const verticalAnchor = { bottom: 0, middle: 3, top: 6 }[at.position];
   const left = (at.x - at.boxWidth / 2) * width;
   const right = (at.x + at.boxWidth / 2) * width;
+  const top = (at.y - at.boxHeight / 2) * height;
+  const bottom = (at.y + at.boxHeight / 2) * height;
   const x = at.align === "left" ? left : at.align === "right" ? right : at.x * width;
-  return { anchor, x, y: at.y * height, left, right };
+  const y = at.position === "top" ? top : at.position === "bottom" ? bottom : at.y * height;
+  return { anchor: verticalAnchor + horizontalAnchor, x, y, left, top, right, bottom };
 }
 
 /** Myanmar has few spaces, so wrap rows ourselves. */

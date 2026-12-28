@@ -131,7 +131,17 @@ async function upload(req, res, url, user) {
         voice: Object.hasOwn(VOICES, q.get("voice")) ? q.get("voice") : "female",
         background: { off: 0, low: 0.1, medium: 0.25 }[q.get("background")] ?? 0.1,
         burn: q.get("burn") !== "0",
-        subtitle: placement(q.get("sx"), q.get("sy"), q.get("size"), q.get("sw"), q.get("align")),
+        subtitle: placement(
+          q.get("sx"),
+          q.get("sy"),
+          q.get("size"),
+          q.get("sw"),
+          q.get("align"),
+          q.get("sh"),
+          q.get("position"),
+          q.get("visible"),
+          q.get("fontScale"),
+        ),
         blurRegions,
       },
     };
