@@ -7,7 +7,9 @@ A Telegram Mini App: upload a video, get it back dubbed in Myanmar with Myanmar 
 3. Gemini speaks them. Neighbouring lines share one request to save quota.
 4. FFmpeg fits the voice to the video and writes an MP4 and SRT.
 
-Before uploading, drag the sample subtitle anywhere on the video preview and pick Small, Medium or Large (default: bottom centre, Medium). The exported MP4 uses the same position and size; `public/subtitle-layout.js` computes both. Separate (not burned-in) subtitles are placed by the video player.
+Before translating, choose **Edit Video** to move and resize the subtitle, set its width and alignment, or add multiple adjustable blur areas. Blur is limited to the selected rectangles; the rest of the original video is preserved. The exported MP4 uses the same blur regions and subtitle placement, size, width, and alignment as the editor preview. Existing subtitle timing is unchanged.
+
+Run the automated checks with `node --test`.
 
 Users sign in with Telegram only: every API call carries Mini App `initData`, verified against the bot token. Each user sees only their own videos.
 

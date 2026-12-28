@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
-import { placement } from "./public/subtitle-layout.js";
+import { normalizeSubtitleStyle, placement } from "./public/subtitle-layout.js";
+import { MAX_BLUR_REGIONS, normalizeBlurRegions } from "./public/video-editor.js";
 import { authenticate, checkFile, signFile } from "./src/auth.js";
 import { UserError } from "./src/errors.js";
 import { processVideo } from "./src/pipeline.js";
@@ -96,6 +97,18 @@ async function upload(req, res, url, user) {
 
   const id = randomUUID();
   const dir = path.join(DATA, id);
+  const q = url.searchParams;
+  let blurRegions = [];
+  if (q.has("blur")) {
+    try {
+      blurRegions = JSON.parse(q.get("blur"));
+    } catch {
+      throw new UserError("Video editor settings are invalid.");
+    }
+    if (!Array.isArray(blurRegions)) throw new UserError("Video editor settings are invalid.");
+    if (blurRegions.length > MAX_BLUR_REGIONS) throw new UserError(`You can add up to ${MAX_BLUR_REGIONS} blur areas.`);
+  }
+  blurRegions = normalizeBlurRegions(blurRegions);
   uploading.add(user.id);
   try {
     await mkdir(dir);
@@ -107,7 +120,6 @@ async function upload(req, res, url, user) {
       },
     });
     await pipeline(req, limit, createWriteStream(path.join(dir, "input")));
-    const q = url.searchParams;
     const job = {
       id,
       user: user.id,
@@ -119,7 +131,21 @@ async function upload(req, res, url, user) {
         voice: Object.hasOwn(VOICES, q.get("voice")) ? q.get("voice") : "female",
         background: { off: 0, low: 0.1, medium: 0.25 }[q.get("background")] ?? 0.1,
         burn: q.get("burn") !== "0",
-        subtitle: placement(q.get("sx"), q.get("sy"), q.get("size")),
+        subtitle: {
+          ...placement(
+            q.get("sx"),
+            q.get("sy"),
+            q.get("size"),
+            q.get("sw"),
+            q.get("align"),
+            q.get("sh"),
+            q.get("position"),
+            q.get("visible"),
+            q.get("fontScale"),
+          ),
+          style: normalizeSubtitleStyle(q.get("style")),
+        },
+        blurRegions,
       },
     };
     jobs.set(id, job);
@@ -170,6 +196,7 @@ const PAGES = {
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/subtitle-layout.js": ["subtitle-layout.js", "text/javascript; charset=utf-8"],
+  "/video-editor.js": ["video-editor.js", "text/javascript; charset=utf-8"],
   // The export's own font, so the preview has the same letter shapes and widths.
   "/myanmar.ttf": [process.env.SUBTITLE_FONT || "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf", "font/ttf"],
 };
