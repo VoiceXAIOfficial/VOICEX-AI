@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { layout, outputSize, subtitlePosition, wrap } from "../public/subtitle-layout.js";
+import { layout, normalizeSubtitleStyle, outputSize, SUBTITLE_STYLES, subtitlePosition, wrap } from "../public/subtitle-layout.js";
 import { videoFilterGraph } from "../public/video-editor.js";
 import { UserError } from "./errors.js";
 import { transcribe } from "./transcribe.js";
@@ -170,6 +170,8 @@ export function buildSubtitleTracks(lines, width, height, choice) {
   const vtt = "WEBVTT\n\n" + cues.map((c) => `${stamp(c.start, ".")} --> ${stamp(c.end, ".")}\n${c.rows.join("\n")}\n`).join("\n");
   const at = (s) => stamp(s, ".").slice(1, -1); // ASS wants H:MM:SS.cc
   const renderedCues = choice.visible === false ? [] : cues;
+  const style = SUBTITLE_STYLES[normalizeSubtitleStyle(choice?.style)];
+  const assOutline = style.borderStyle === 3 ? Math.max(4, Math.round(fontSize * 0.16)) : outline;
   const ass = `[Script Info]
 ScriptType: v4.00+
 PlayResX: ${width}
@@ -179,7 +181,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: D,Noto Sans Myanmar,${fontSize},&H00FFFFFF,&H00000000,&H80000000,0,1,${outline},1,2,0,0,0,1
+Style: D,Noto Sans Myanmar,${fontSize},${style.primary},${style.outline},${style.back},${style.bold},${style.borderStyle},${assOutline},${style.shadow},2,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Text
