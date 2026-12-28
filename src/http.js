@@ -16,9 +16,9 @@ export async function request(service, url, { retries = 2, seconds = 90, ...opti
     } catch (err) {
       console.error(service, err.message);
     }
-    if (status) console.error(service, status, text.replace(/(sk-)?[A-Za-z0-9_*-]{24,}/g, "[redacted]").slice(0, 400));
+    if (status) console.error(service, status, text.replace(/[A-Za-z0-9_*-]{24,}/g, "[redacted]").slice(0, 400));
     // A used-up daily or account quota will not recover by retrying.
-    const exhausted = status === 429 && /PerDay|insufficient_quota/.test(text);
+    const exhausted = status === 429 && /PerDay/.test(text);
     const retryable = !status || status >= 500 || (status === 429 && !exhausted);
     if (retryable && attempt < retries) {
       const asked = Number(text.match(/"retryDelay":\s*"(\d+)/)?.[1]);
@@ -29,7 +29,7 @@ export async function request(service, url, { retries = 2, seconds = 90, ...opti
       status === 401 || status === 403 || /API_KEY_INVALID/.test(text)
         ? `${service} rejected the server's API key. The app owner needs to replace it.`
         : status === 429
-          ? `${service}'s quota or rate limit is used up. The app owner needs to check billing.`
+          ? `${service}'s usage limit is reached. Try again later; daily limits reset the next day.`
           : !status || status >= 500
             ? `${service} is not responding right now. Try again in a few minutes.`
             : `${service} refused the request (HTTP ${status}).`;
