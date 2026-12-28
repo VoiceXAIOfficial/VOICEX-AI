@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
-import { placement } from "./public/subtitle-layout.js";
+import { normalizeSubtitleStyle, placement } from "./public/subtitle-layout.js";
 import { MAX_BLUR_REGIONS, normalizeBlurRegions } from "./public/video-editor.js";
 import { authenticate, checkFile, signFile } from "./src/auth.js";
 import { UserError } from "./src/errors.js";
@@ -131,17 +131,20 @@ async function upload(req, res, url, user) {
         voice: Object.hasOwn(VOICES, q.get("voice")) ? q.get("voice") : "female",
         background: { off: 0, low: 0.1, medium: 0.25 }[q.get("background")] ?? 0.1,
         burn: q.get("burn") !== "0",
-        subtitle: placement(
-          q.get("sx"),
-          q.get("sy"),
-          q.get("size"),
-          q.get("sw"),
-          q.get("align"),
-          q.get("sh"),
-          q.get("position"),
-          q.get("visible"),
-          q.get("fontScale"),
-        ),
+        subtitle: {
+          ...placement(
+            q.get("sx"),
+            q.get("sy"),
+            q.get("size"),
+            q.get("sw"),
+            q.get("align"),
+            q.get("sh"),
+            q.get("position"),
+            q.get("visible"),
+            q.get("fontScale"),
+          ),
+          style: normalizeSubtitleStyle(q.get("style")),
+        },
         blurRegions,
       },
     };

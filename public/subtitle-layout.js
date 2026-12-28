@@ -15,6 +15,80 @@ export const DEFAULTS = {
   visible: true,
 };
 export const ALIGNMENTS = ["left", "center", "right"];
+export const DEFAULT_STYLE = "classic";
+export const SUBTITLE_STYLES = {
+  classic: {
+    id: "classic",
+    label: "Classic",
+    primary: "&H00FFFFFF",
+    outline: "&H00000000",
+    back: "&H80000000",
+    bold: 0,
+    borderStyle: 1,
+    shadow: 1,
+  },
+  highlight: {
+    id: "highlight",
+    label: "Highlight",
+    primary: "&H004DE1FF",
+    outline: "&H00000000",
+    back: "&H80000000",
+    bold: 1,
+    borderStyle: 1,
+    shadow: 2,
+  },
+  box: {
+    id: "box",
+    label: "Box",
+    primary: "&H00FFFFFF",
+    outline: "&H331C1412",
+    back: "&H331C1412",
+    bold: 0,
+    borderStyle: 3,
+    shadow: 0,
+  },
+  ice: {
+    id: "ice",
+    label: "Ice",
+    primary: "&H00261710",
+    outline: "&H14FFF7F0",
+    back: "&H14FFF7F0",
+    bold: 1,
+    borderStyle: 3,
+    shadow: 0,
+  },
+};
+export const STYLE_NAMES = Object.keys(SUBTITLE_STYLES);
+export const SNAP_THRESHOLD = 0.025;
+
+export function normalizeSubtitleStyle(value) {
+  return Object.hasOwn(SUBTITLE_STYLES, value) ? value : DEFAULT_STYLE;
+}
+
+/** Snap box center coordinates to the horizontal or vertical video center when close. */
+export function snapToCenter(x, y, threshold = SNAP_THRESHOLD) {
+  const snapX = Math.abs(x - 0.5) <= threshold;
+  const snapY = Math.abs(y - 0.5) <= threshold;
+  return { x: snapX ? 0.5 : x, y: snapY ? 0.5 : y, snapX, snapY };
+}
+
+/** Scale subtitle box size from a two-finger pinch ratio while keeping its center fixed. */
+export function scaleSubtitlePinch(choice, scaleRatio) {
+  const ratio = clamp(numberOr(scaleRatio, 1), 0.35, 3);
+  const width = clamp(numberOr(choice.width, DEFAULTS.width), MIN_BOX_SIZE, 1);
+  const height = clamp(numberOr(choice.height, DEFAULTS.height), MIN_BOX_SIZE, 1);
+  const x = clamp(numberOr(choice.x, DEFAULTS.x), width / 2, 1 - width / 2);
+  const y = clamp(numberOr(choice.y, positionCenter(choice.position)), height / 2, 1 - height / 2);
+  const maxWidth = Math.min(1, x * 2, (1 - x) * 2);
+  const maxHeight = Math.min(1, y * 2, (1 - y) * 2);
+  return {
+    ...choice,
+    x,
+    y,
+    width: clamp(width * ratio, MIN_BOX_SIZE, maxWidth),
+    height: clamp(height * ratio, MIN_BOX_SIZE, maxHeight),
+  };
+}
 
 const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
 const MIN_BOX_SIZE = 0.08;
