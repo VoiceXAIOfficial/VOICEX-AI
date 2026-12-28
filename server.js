@@ -19,7 +19,7 @@ const MAX_MINUTES = Number(process.env.MAX_MINUTES || 10);
 const PER_DAY = Number(process.env.MAX_JOBS_PER_DAY || 10);
 const KEEP_MS = 24 * 3600_000;
 const MAX_WAITING = 5;
-const KEYS = ["TELEGRAM_BOT_TOKEN", "ASSEMBLYAI_API_KEY", "GEMINI_API_KEY"];
+const KEYS = ["TELEGRAM_BOT_TOKEN", "ASSEMBLYAI_API_KEY", "GEMINI_API_KEY", "CAMB_API_KEY"];
 const missing = () => KEYS.filter((k) => !process.env[k]);
 
 const jobs = new Map();

@@ -1,37 +1,33 @@
-// Burmese text to speech with Gemini.
+// Burmese text to speech with CAMB.AI: https://docs.camb.ai/api-reference/endpoint/create-tts-stream
 import { UserError } from "./errors.js";
 import { key, request } from "./http.js";
 
-export const VOICES = { female: "Kore", male: "Charon" };
-// Each model has its own quota, so later ones also cover an exhausted earlier one.
-const MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"];
-const benched = new Map(); // model -> time it may be tried first again
+// Public CAMB.AI voices. CAMB_VOICE_FEMALE_ID and CAMB_VOICE_MALE_ID pick others.
+export const VOICES = {
+  female: Number(process.env.CAMB_VOICE_FEMALE_ID || 147339),
+  male: Number(process.env.CAMB_VOICE_MALE_ID || 170626),
+};
+const MODEL = process.env.CAMB_SPEECH_MODEL || "mars-8.1-pro";
+/** Longest text one request may carry on CAMB.AI's free plan. */
+export const MAX_CHARS = 500;
 
-/** Returns { audio: Buffer, raw: boolean } where raw means headerless 24 kHz PCM rather than WAV. */
+/** Returns { audio: Buffer, raw: false }; the audio is a WAV file. */
 export async function synthesize(text, voice) {
-  const now = Date.now();
-  const order = [...MODELS].sort((a, b) => (benched.get(a) > now) - (benched.get(b) > now));
-  let failure;
-  for (const model of order) {
-    try {
-      const res = await request("Gemini", `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST",
-        headers: { "x-goog-api-key": key("GEMINI_API_KEY"), "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text }] }],
-          generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICES[voice] } } } },
-        }),
-        retries: 1,
-        seconds: 90,
-      });
-      const part = res.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
-      if (part) return { audio: Buffer.from(part.data, "base64"), raw: !/wav/i.test(part.mimeType) };
-      failure = new UserError("Gemini returned no audio. Try again.", 502);
-    } catch (err) {
-      if (![0, 404, 429, 500, 502, 503, 504].includes(err.upstream)) throw err;
-      benched.set(model, Date.now() + 10 * 60_000);
-      failure = err;
-    }
+  const audio = await request("CAMB.AI", "https://client.camb.ai/apis/tts-stream", {
+    method: "POST",
+    headers: { "x-api-key": key("CAMB_API_KEY"), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text: text.padEnd(3, "။"), // the API needs at least 3 characters
+      language: "my-mm",
+      voice_id: VOICES[voice],
+      speech_model: MODEL,
+      output_configuration: { format: "wav" },
+    }),
+    binary: true,
+    seconds: 120,
+  });
+  if (audio.length <= 44 || audio.toString("latin1", 0, 4) !== "RIFF") {
+    throw new UserError("CAMB.AI returned no audio. Try again.", 502);
   }
-  throw failure;
+  return { audio, raw: false };
 }
