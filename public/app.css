@@ -63,8 +63,12 @@ body.editor-open { overflow: hidden; }
 .blur-remove, .blur-resize { position: absolute; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 2px solid var(--text); border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 20px; touch-action: none; }
 .blur-remove { top: -18px; right: -18px; }
 .blur-resize { right: -18px; bottom: -18px; font-size: 17px; }
-#sub { position: absolute; display: flex; flex-direction: column; overflow: hidden; font-family: "VoiceX Subtitle"; color: #fff; -webkit-text-stroke: var(--outline) #000; paint-order: stroke fill; text-shadow: 1px 1px 0 rgb(0 0 0 / .5); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; pointer-events: auto; }
-#sub span { white-space: nowrap; }
+#sub { position: absolute; display: flex; flex-direction: column; overflow: visible; font-family: "VoiceX Subtitle"; color: #fff; -webkit-text-stroke: var(--outline) #000; paint-order: stroke fill; text-shadow: 1px 1px 0 rgb(0 0 0 / .5); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; pointer-events: auto; }
+#sub .subtitle-lines { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+#sub .subtitle-lines span { white-space: nowrap; }
+.subtitle-resize { position: absolute; top: 50%; z-index: 2; display: grid; place-items: center; width: var(--subtitle-handle-size); height: var(--subtitle-handle-size); padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 700 18px/1 system-ui; cursor: ew-resize; touch-action: none; user-select: none; }
+.subtitle-resize.left { left: 0; transform: translate(-50%, -50%); }
+.subtitle-resize.right { right: 0; transform: translate(50%, -50%); }
 #sub::after { content: ""; position: absolute; inset: calc(-3 * var(--px)); border: var(--px) dashed rgb(255 255 255 / .8); border-radius: calc(6 * var(--px)); pointer-events: none; }
 #sub.dragging { cursor: grabbing; }
 #sub.dragging::after { border: calc(2 * var(--px)) solid var(--accent); }

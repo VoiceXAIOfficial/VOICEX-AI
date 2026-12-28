@@ -40,6 +40,26 @@ export function layout(width, height, choice = DEFAULTS) {
   return { x, y, fontSize, outline, maxChars, boxWidth, align };
 }
 
+/** Resize one side of the subtitle box while keeping its opposite edge fixed. */
+export function resizeSubtitleBox(choice, side, delta) {
+  const width = clamp(Number.isFinite(Number(choice.width)) ? Number(choice.width) : DEFAULTS.width, 0.08, 1);
+  const rawX = Number.isFinite(Number(choice.x)) ? Number(choice.x) : DEFAULTS.x;
+  const center = clamp(rawX, width / 2, 1 - width / 2);
+  const left = center - width / 2;
+  const right = center + width / 2;
+  const movement = Number.isFinite(Number(delta)) ? Number(delta) : 0;
+
+  if (side === "left") {
+    const nextLeft = clamp(left + movement, 0, right - 0.08);
+    return { ...choice, x: (nextLeft + right) / 2, width: right - nextLeft };
+  }
+  if (side === "right") {
+    const nextRight = clamp(right + movement, left + 0.08, 1);
+    return { ...choice, x: (left + nextRight) / 2, width: nextRight - left };
+  }
+  throw new RangeError("Subtitle resize side must be left or right.");
+}
+
 export function subtitlePosition(width, height, choice = DEFAULTS) {
   const at = layout(width, height, choice);
   const anchor = { left: 1, center: 2, right: 3 }[at.align];

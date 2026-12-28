@@ -1,4 +1,4 @@
-import { DEFAULTS, layout, outputSize, placement, wrap } from "./subtitle-layout.js";
+import { DEFAULTS, layout, outputSize, placement, resizeSubtitleBox, wrap } from "./subtitle-layout.js";
 import { DEFAULT_BLUR_STRENGTH, MAX_BLUR_REGIONS, normalizeBlurRegions } from "./video-editor.js";
 
 const tg = window.Telegram?.WebApp;
@@ -52,6 +52,34 @@ function swipes() {
   else tg.enableVerticalSwipes();
 }
 
+function beginSubtitleResize(e, side) {
+  if (gesture || !e.isPrimary || !frame) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const sub = $("sub");
+  const box = $("stage").getBoundingClientRect();
+  const at = layout(frame.width, frame.height, choice);
+  gesture = {
+    id: e.pointerId,
+    node: sub,
+    mode: `resize-${side}`,
+    box,
+    startX: e.clientX,
+    startChoice: { ...choice, x: at.x, width: at.boxWidth },
+  };
+  sub.setPointerCapture(e.pointerId);
+  sub.classList.add("dragging");
+}
+
+function subtitleResizeHandle(side) {
+  const handle = el("button", `subtitle-resize ${side}`, "↔");
+  handle.type = "button";
+  handle.setAttribute("aria-label", `Resize subtitle width from ${side}`);
+  handle.title = `Resize subtitle width from ${side}`;
+  handle.onpointerdown = (e) => beginSubtitleResize(e, side);
+  return handle;
+}
+
 function drawSubtitle() {
   const burn = $("burn").value === "1";
   $("sub").hidden = !frame || !burn;
@@ -73,13 +101,29 @@ function drawSubtitle() {
     width: `${at.boxWidth * frame.width}px`,
     transform: "translateY(-100%)",
     textAlign: at.align,
-    alignItems: at.align === "left" ? "flex-start" : at.align === "right" ? "flex-end" : "center",
+    alignItems: "stretch",
     fontSize: `${at.fontSize / 2.184}px`,
     lineHeight: `${at.fontSize}px`,
   });
   sub.style.setProperty("--outline", `${2 * at.outline}px`);
   sub.style.setProperty("--px", `${1 / scale}px`);
-  sub.replaceChildren(...wrap(SAMPLE, at.maxChars).slice(0, 2).map((row) => el("span", "", row)));
+  const stageWidth = $("stage").clientWidth;
+  const boxWidth = at.boxWidth * stageWidth;
+  const handleSize = Math.min(44, Math.max(20, boxWidth));
+  const halfHandle = handleSize / 2;
+  const boxLeft = (at.x - at.boxWidth / 2) * stageWidth;
+  const boxRight = (at.x + at.boxWidth / 2) * stageWidth;
+  const leftInset = boxWidth >= handleSize * 2 ? Math.max(0, halfHandle - boxLeft) : 0;
+  const rightInset = boxWidth >= handleSize * 2 ? Math.max(0, boxRight - stageWidth + halfHandle) : 0;
+  sub.style.setProperty("--subtitle-handle-size", `${handleSize / scale}px`);
+  const lines = el("div", "subtitle-lines");
+  lines.style.alignItems = at.align === "left" ? "flex-start" : at.align === "right" ? "flex-end" : "center";
+  lines.append(...wrap(SAMPLE, at.maxChars).slice(0, 2).map((row) => el("span", "", row)));
+  const leftHandle = subtitleResizeHandle("left");
+  const rightHandle = subtitleResizeHandle("right");
+  leftHandle.style.left = `${leftInset / scale}px`;
+  rightHandle.style.right = `${rightInset / scale}px`;
+  sub.replaceChildren(lines, leftHandle, rightHandle);
 }
 
 function showFrame(width, height) {
@@ -277,6 +321,7 @@ function setUpPreview() {
     gesture = {
       id: e.pointerId,
       node: sub,
+      mode: "move",
       box,
       startX: e.clientX,
       startY: e.clientY,
@@ -287,8 +332,19 @@ function setUpPreview() {
     sub.classList.add("dragging");
   };
   sub.onpointermove = (e) => {
-    if (e.pointerId !== gesture?.id || gesture.node !== sub) return;
-    const { box, dx, dy } = gesture;
+    const active = gesture;
+    if (e.pointerId !== active?.id || active.node !== sub) return;
+    const { box } = active;
+    if (active.mode === "resize-left" || active.mode === "resize-right") {
+      const resized = resizeSubtitleBox(active.startChoice, active.mode.slice("resize-".length), (e.clientX - active.startX) / box.width);
+      Object.assign(choice, { x: resized.x, width: resized.width });
+      const percent = Math.round(choice.width * 100);
+      $("subtitleWidth").value = String(percent);
+      $("subtitleWidthValue").value = `${percent}%`;
+      drawSubtitle();
+      return;
+    }
+    const { dx, dy } = active;
     const at = layout(frame.width, frame.height, {
       ...choice,
       x: (e.clientX - dx - box.left) / box.width,

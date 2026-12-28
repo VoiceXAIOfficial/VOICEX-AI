@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULTS, layout, placement, subtitlePosition } from "../public/subtitle-layout.js";
+import { DEFAULTS, layout, placement, resizeSubtitleBox, subtitlePosition } from "../public/subtitle-layout.js";
 
 test("legacy subtitle choices keep their defaults and gain editable appearance settings", () => {
   assert.deepEqual(placement("0.5", "0.95", "medium"), DEFAULTS);
@@ -26,6 +26,26 @@ test("subtitle box stays inside portrait and landscape frame bounds", () => {
     assert.ok(at.y < 1);
     assert.equal(at.boxWidth, 1);
   }
+});
+
+test("subtitle resize handles preserve the opposite edge and stay within the video", () => {
+  const start = { ...DEFAULTS, x: 0.5, width: 0.5, size: "large" };
+  const left = resizeSubtitleBox(start, "left", -0.5);
+  assert.equal(left.x, 0.375);
+  assert.equal(left.width, 0.75);
+  assert.equal(left.x + left.width / 2, 0.75);
+  assert.equal(left.size, "large");
+
+  const right = resizeSubtitleBox(start, "right", 0.5);
+  assert.equal(right.x, 0.625);
+  assert.equal(right.width, 0.75);
+  assert.equal(right.x - right.width / 2, 0.25);
+  assert.equal(right.size, "large");
+
+  const narrow = resizeSubtitleBox(start, "left", 1);
+  assert.ok(Math.abs(narrow.width - 0.08) < 1e-9);
+  assert.ok(narrow.x - narrow.width / 2 >= 0);
+  assert.ok(narrow.x + narrow.width / 2 <= 1);
 });
 
 test("narrow subtitle boxes wrap more tightly and alignment uses matching anchors", () => {
