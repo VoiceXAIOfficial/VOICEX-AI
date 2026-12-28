@@ -3,7 +3,7 @@
 A Telegram Mini App: upload a video, get it back dubbed in Myanmar with Myanmar subtitles.
 
 1. AssemblyAI transcribes the speech with word timings.
-2. OpenAI translates the lines to Burmese.
+2. Gemini translates the lines to Burmese.
 3. Gemini speaks them. Neighbouring lines share one request to save quota.
 4. FFmpeg fits the voice to the video and writes an MP4 and SRT.
 
@@ -19,15 +19,18 @@ Files and history live on the container disk and are cleared on redeploy. To kee
 
 | Variable | Default |
 | --- | --- |
-| `TELEGRAM_BOT_TOKEN`, `ASSEMBLYAI_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | required |
+| `TELEGRAM_BOT_TOKEN`, `ASSEMBLYAI_API_KEY`, `GEMINI_API_KEY` | required |
 | `APP_URL` | unset |
 | `ALLOWED_TELEGRAM_IDS` | everyone (comma-separated user IDs to restrict) |
 | `MAX_JOBS_PER_DAY` | 10 per user |
 | `MAX_UPLOAD_MB` | 100 |
 | `MAX_MINUTES` | 10 |
-| `OPENAI_MODEL` | `gpt-6-luna` |
 
-Gemini's free tier allows about 10 speech requests a day per model, so enable billing for real use.
+### Cost
+
+Translation (`gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`) and speech (the four Gemini TTS models in `src/speak.js`) all have a Gemini free tier, so no billing is needed. Free limits are small: about 10 speech requests a day per TTS model, and each video uses at least one per 25 seconds of speech. Google may use free-tier content to improve its products. A key from a project with billing enabled is charged, so use one without it to stay free.
+
+AssemblyAI is billed per hour of audio; new accounts start with free credit.
 
 ## Run locally
 
