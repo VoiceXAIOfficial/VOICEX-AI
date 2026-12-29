@@ -11,6 +11,8 @@ Before translating, choose **Edit Video** to move and resize the subtitle, set i
 
 Run the automated checks with `node --test`.
 
+Choose a Myanmar voice and the original video language before uploading. Language detection is selected by default; Chinese, Thai, English, Korean or Japanese can also be chosen for transcription.
+
 Users sign in with Telegram only: every API call carries Mini App `initData`, verified against the bot token. Each user sees only their own videos.
 
 ## Deploy on Railway

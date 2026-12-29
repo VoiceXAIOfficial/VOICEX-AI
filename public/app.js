@@ -590,6 +590,7 @@ function upload(e) {
   const q = new URLSearchParams({
     name: file.name,
     voice: $("voice").value,
+    language: $("language").value,
     background: $("background").value,
     burn: $("burn").value,
     size: choice.size,
