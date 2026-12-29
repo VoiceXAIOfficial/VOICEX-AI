@@ -2,6 +2,7 @@ import {
   DEFAULTS,
   DEFAULT_STYLE,
   layout,
+  LINE_HEIGHT,
   nearestPosition,
   normalizeSubtitleStyle,
   outputSize,
@@ -197,7 +198,7 @@ function drawSubtitle() {
     textAlign: at.align,
     alignItems: "stretch",
     fontSize: `${at.fontSize}px`,
-    lineHeight: `${at.fontSize * 1.35}px`,
+    lineHeight: `${at.fontSize * LINE_HEIGHT}px`,
   });
   sub.style.setProperty("--outline", `${2 * at.outline}px`);
   sub.style.setProperty("--px", `${1 / scale}px`);

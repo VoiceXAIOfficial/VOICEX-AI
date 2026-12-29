@@ -25,10 +25,10 @@ export function videoFilterGraph(width, height, inputRegions = [], burn = false)
   let current = "base0";
 
   if (!regions.length) {
-    filters.push(`[0:v:0]scale=${w}:${h}[${current}]`);
+    filters.push(`[0:v:0]scale=${w}:${h},setsar=1[${current}]`);
   } else {
     const splitOutputs = [`[${current}]`, ...regions.map((_, i) => `[source${i}]`)].join("");
-    filters.push(`[0:v:0]scale=${w}:${h},split=${regions.length + 1}${splitOutputs}`);
+    filters.push(`[0:v:0]scale=${w}:${h},setsar=1,split=${regions.length + 1}${splitOutputs}`);
     for (const [i, region] of regions.entries()) {
       const x = Math.min(Math.round(region.x * w), w - 2);
       const y = Math.min(Math.round(region.y * h), h - 2);
