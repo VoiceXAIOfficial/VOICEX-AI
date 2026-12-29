@@ -28,20 +28,93 @@
       <strong id="pick">Choose a video</strong>
       <small id="limits"></small>
     </label>
-    <div id="subs" hidden>
+    <button type="button" class="alt" id="editVideo" disabled>Edit Video</button>
+    <div id="subs" class="editor" role="dialog" aria-modal="true" aria-labelledby="editorTitle" hidden>
+      <div class="editor-header">
+        <button type="button" class="alt" id="closeEditor">Back</button>
+        <strong id="editorTitle">Edit Video</strong>
+        <button type="button" id="saveEditor">Done</button>
+      </div>
       <div id="stage">
-        <video id="preview" muted playsinline preload="metadata" controls></video>
-        <div id="layer"><div id="sub" hidden></div></div>
+        <video id="preview" muted playsinline preload="metadata" disableremoteplayback disablepictureinpicture></video>
+        <div id="layer">
+          <div class="snap-guide snap-v" id="snapV" hidden></div>
+          <div class="snap-guide snap-h" id="snapH" hidden></div>
+          <div id="blurRegions"></div>
+          <div id="sub" class="sub-style-classic" hidden></div>
+        </div>
       </div>
       <p class="dim" id="previewNote"></p>
-      <div id="sizeRow">
-        <fieldset id="sizes">
-          <legend>Subtitle size</legend>
-          <label><input type="radio" name="size" value="small"><span>Small</span></label>
-          <label><input type="radio" name="size" value="medium" checked><span>Medium</span></label>
-          <label><input type="radio" name="size" value="large"><span>Large</span></label>
-        </fieldset>
-        <button type="button" class="alt" id="resetSub">Reset</button>
+      <div class="editor-controls">
+        <div class="row editor-playback">
+          <button type="button" class="alt" id="previewPlay">Play</button>
+          <span class="dim">Drag the subtitle or a blur area on the video.</span>
+        </div>
+        <section class="editor-tool">
+          <div class="tool-heading"><strong>Blur areas</strong><button type="button" class="alt" id="addBlur">Add blur</button></div>
+          <p class="dim" id="blurHint">Add one or more areas, then drag or resize them on the video.</p>
+          <div id="selectedBlurTools" hidden>
+            <label for="blurStrength">Blur strength <output id="blurStrengthValue">12</output></label>
+            <input id="blurStrength" type="range" min="1" max="40" value="12">
+            <button type="button" class="alt" id="removeBlur">Remove selected area</button>
+          </div>
+        </section>
+        <section class="editor-tool sub-studio" id="subtitleTool">
+          <div class="tool-heading">
+            <strong>Subtitles</strong>
+            <button type="button" class="alt sub-restore-btn" id="addSubtitle" hidden>＋ Show subtitle</button>
+          </div>
+          <div class="sub-tabs" role="tablist" aria-label="Subtitle tools">
+            <button type="button" role="tab" class="sub-tab active" data-sub-tab="text" aria-selected="true">Text</button>
+            <button type="button" role="tab" class="sub-tab" data-sub-tab="fonts" aria-selected="false">Fonts</button>
+            <button type="button" role="tab" class="sub-tab" data-sub-tab="styles" aria-selected="false">Styles</button>
+            <button type="button" role="tab" class="sub-tab" data-sub-tab="position" aria-selected="false">Position</button>
+          </div>
+          <div class="sub-panel" data-sub-panel="text">
+            <label for="subtitleSampleText">Preview text (Myanmar or English)</label>
+            <textarea id="subtitleSampleText" rows="3" spellcheck="false" placeholder="Type Myanmar or English preview text…"></textarea>
+            <div class="subtitle-actions">
+              <button type="button" class="alt" id="resetSampleText">Reset text</button>
+              <span class="dim sub-tip">Tip: double-tap subtitle to edit</span>
+            </div>
+          </div>
+          <div class="sub-panel" data-sub-panel="fonts" hidden>
+            <label for="subtitleFont">Font</label>
+            <select id="subtitleFont"><option value="noto-sans-myanmar" selected>Noto Sans Myanmar</option></select>
+            <label for="subtitleFontSize">Font size <output id="subtitleFontSizeValue">100%</output></label>
+            <input id="subtitleFontSize" type="range" min="50" max="200" value="100">
+          </div>
+          <div class="sub-panel" data-sub-panel="styles" hidden>
+            <fieldset class="subtitle-choice style-presets" id="subtitleStyle">
+              <legend>Style preset</legend>
+              <label><input type="radio" name="subtitleStyle" value="classic" checked><span class="preset-chip preset-classic">Classic</span></label>
+              <label><input type="radio" name="subtitleStyle" value="highlight"><span class="preset-chip preset-highlight">Highlight</span></label>
+              <label><input type="radio" name="subtitleStyle" value="box"><span class="preset-chip preset-box">Box</span></label>
+              <label><input type="radio" name="subtitleStyle" value="ice"><span class="preset-chip preset-ice">Ice</span></label>
+            </fieldset>
+          </div>
+          <div class="sub-panel" data-sub-panel="position" hidden>
+            <fieldset class="subtitle-choice" id="subtitlePosition">
+              <legend>Position</legend>
+              <label><input type="radio" name="subtitlePosition" value="top"><span>↑ Top</span></label>
+              <label><input type="radio" name="subtitlePosition" value="middle"><span>≡ Middle</span></label>
+              <label><input type="radio" name="subtitlePosition" value="bottom" checked><span>↓ Bottom</span></label>
+            </fieldset>
+            <fieldset class="subtitle-choice subtitle-alignment" id="subtitleAlignment">
+              <legend>Text alignment</legend>
+              <label><input type="radio" name="subtitleAlignment" value="left"><span>≡ Left</span></label>
+              <label><input type="radio" name="subtitleAlignment" value="center" checked><span>≡ Center</span></label>
+              <label><input type="radio" name="subtitleAlignment" value="right"><span>≡ Right</span></label>
+            </fieldset>
+            <label for="subtitleWidth">Box width <output id="subtitleWidthValue">80%</output></label>
+            <input id="subtitleWidth" type="range" min="8" max="100" value="80">
+            <label for="subtitleHeight">Box height <output id="subtitleHeightValue">20%</output></label>
+            <input id="subtitleHeight" type="range" min="8" max="100" value="20">
+            <div class="subtitle-actions">
+              <button type="button" class="alt" id="resetSub">Reset layout</button>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
     </section>

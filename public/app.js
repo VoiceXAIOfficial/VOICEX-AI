@@ -1,4 +1,20 @@
-import { DEFAULTS, layout, outputSize, placement, wrap } from "./subtitle-layout.js";
+import {
+  DEFAULTS,
+  DEFAULT_STYLE,
+  layout,
+  nearestPosition,
+  normalizeSubtitleStyle,
+  outputSize,
+  placement,
+  positionCenter,
+  resizeSubtitleBox,
+  scaleSubtitlePinch,
+  setSubtitleBoxDimension,
+  snapToCenter,
+  STYLE_NAMES,
+  wrap,
+} from "./subtitle-layout.js";
+import { DEFAULT_BLUR_STRENGTH, MAX_BLUR_REGIONS, normalizeBlurRegions } from "./video-editor.js";
 
 const tg = window.Telegram?.WebApp;
 const $ = (id) => document.getElementById(id);
@@ -25,16 +41,22 @@ function formError(text) {
 
 // The subtitle preview. Positions are shares of the frame; see subtitle-layout.js.
 const SAMPLE = "ဒါက မြန်မာစာတန်းထိုး နမူနာ ဖြစ်ပါတယ်။ လက်နဲ့ ဖိဆွဲပြီး ကြိုက်တဲ့နေရာကို ရွှေ့နိုင်ပါတယ်။ အရွယ်အစားကိုလည်း ပြောင်းနိုင်ပါတယ်။";
+let sampleText = SAMPLE;
 let choice = savedChoice();
 let frame = null; // size of the exported video, once known
 let drag = null;
+let subLinesEl = null;
+let pinch = null;
 
 function savedChoice() {
   try {
     const s = JSON.parse(localStorage.getItem("subtitle"));
-    return placement(s.x, s.y, s.size);
+    return {
+      ...placement(s.x, s.y, s.size, s.width, s.align, s.height, s.position, s.visible, s.fontScale),
+      style: normalizeSubtitleStyle(s.style),
+    };
   } catch {
-    return { ...DEFAULTS };
+    return { ...DEFAULTS, style: DEFAULT_STYLE };
   }
 }
 
@@ -44,6 +66,52 @@ function saveChoice() {
   } catch {} // private browsing: the choice lasts until the app is closed
 }
 
+function setSnapGuides(snapX = false, snapY = false) {
+  const snapV = $("snapV");
+  const snapH = $("snapH");
+  if (snapV) snapV.hidden = !snapX;
+  if (snapH) snapH.hidden = !snapY;
+  const sub = $("sub");
+  if (sub) {
+    sub.classList.toggle("snapped-x", snapX);
+    sub.classList.toggle("snapped-y", snapY);
+  }
+}
+
+function selectSubTab(tab) {
+  document.querySelectorAll(".sub-tab").forEach((btn) => {
+    const active = btn.dataset.subTab === tab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll(".sub-panel").forEach((panel) => {
+    panel.hidden = panel.dataset.subPanel !== tab;
+  });
+}
+
+function syncSubtitleControls() {
+  const at = layout(frame?.width || 100, frame?.height || 100, choice);
+  const style = normalizeSubtitleStyle(choice.style);
+  document.querySelectorAll('input[name="subtitlePosition"]').forEach((input) => {
+    input.checked = input.value === choice.position;
+  });
+  document.querySelectorAll('input[name="subtitleAlignment"]').forEach((input) => {
+    input.checked = input.value === choice.align;
+  });
+  document.querySelectorAll('input[name="subtitleStyle"]').forEach((input) => {
+    input.checked = input.value === style;
+  });
+  $("subtitleFontSize").value = String(Math.round(at.fontScale * 100));
+  $("subtitleFontSizeValue").value = `${Math.round(at.fontScale * 100)}%`;
+  $("subtitleWidth").value = String(Math.round(at.boxWidth * 100));
+  $("subtitleWidthValue").value = `${Math.round(at.boxWidth * 100)}%`;
+  $("subtitleHeight").value = String(Math.round(at.boxHeight * 100));
+  $("subtitleHeightValue").value = `${Math.round(at.boxHeight * 100)}%`;
+  const textInput = $("subtitleSampleText");
+  if (textInput && document.activeElement !== textInput) textInput.value = sampleText;
+  $("addSubtitle").hidden = choice.visible;
+}
+
 // Telegram closes or minimises the app on a downward swipe, which would fight the drag.
 function swipes() {
   if (!tg?.isVersionAtLeast("7.7")) return;
@@ -51,38 +119,100 @@ function swipes() {
   else tg.enableVerticalSwipes();
 }
 
+function beginSubtitleGesture(e, mode) {
+  if (gesture || pinch || !e.isPrimary || !frame) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const sub = $("sub");
+  const box = $("stage").getBoundingClientRect();
+  const at = layout(frame.width, frame.height, choice);
+  gesture = {
+    id: e.pointerId,
+    node: sub,
+    mode,
+    box,
+    startX: e.clientX,
+    startY: e.clientY,
+    dx: e.clientX - (box.left + at.x * box.width),
+    dy: e.clientY - (box.top + at.y * box.height),
+    startChoice: { ...choice, x: at.x, y: at.y, width: at.boxWidth, height: at.boxHeight },
+  };
+  sub.setPointerCapture(e.pointerId);
+  sub.classList.add("dragging");
+}
+
+function ensureSubtitleControls() {
+  const sub = $("sub");
+  if (subLinesEl) return;
+  subLinesEl = el("div", "subtitle-lines");
+  const hideBtn = el("button", "subtitle-hide", "×");
+  hideBtn.type = "button";
+  hideBtn.setAttribute("aria-label", "Hide subtitle overlay");
+  hideBtn.title = "Hide subtitle overlay";
+  hideBtn.onpointerdown = (e) => e.stopPropagation();
+  hideBtn.onclick = (e) => {
+    e.stopPropagation();
+    choice.visible = false;
+    setSnapGuides(false, false);
+    saveChoice();
+    drawSubtitle();
+  };
+  const resizeHandle = el("button", "subtitle-resize se", "↘");
+  resizeHandle.type = "button";
+  resizeHandle.setAttribute("aria-label", "Resize subtitle box");
+  resizeHandle.title = "Resize subtitle box";
+  resizeHandle.onpointerdown = (e) => beginSubtitleGesture(e, "resize-se");
+  sub.replaceChildren(subLinesEl, hideBtn, resizeHandle);
+}
+
 function drawSubtitle() {
+  ensureSubtitleControls();
   const burn = $("burn").value === "1";
-  $("sub").hidden = !frame || !burn;
-  $("sizeRow").hidden = !burn;
+  const style = normalizeSubtitleStyle(choice.style);
+  $("sub").hidden = !frame || !burn || !choice.visible;
+  $("subtitleTool").hidden = !burn;
+  $("addSubtitle").hidden = choice.visible;
+  if (!choice.visible || !burn) setSnapGuides(false, false);
   $("previewNote").textContent = !burn
     ? "Separate subtitles are placed by the video player. Choose “On the video” to position them."
+    : !choice.visible
+      ? "Subtitle overlay hidden. Tap “Show subtitle” to restore it without changing timing."
     : $("preview").dataset.broken
       ? "This phone can't show this video, but you can still place the subtitle."
-      : "Hold the subtitle and drag it. Use the video controls to play or pause.";
+      : "Drag subtitle to move · corner handle or pinch to resize · double-tap to edit text.";
   if (!frame) return;
-  // Lay out in the export's pixels, then scale the whole layer down to the preview.
   const at = layout(frame.width, frame.height, choice);
   const scale = $("stage").clientWidth / frame.width;
   if (!scale) return;
   Object.assign($("layer").style, { width: `${frame.width}px`, height: `${frame.height}px`, transform: `scale(${scale})` });
+  $("layer").style.setProperty("--px", `${1 / scale}px`);
   const sub = $("sub");
+  for (const name of STYLE_NAMES) sub.classList.toggle(`sub-style-${name}`, name === style);
   Object.assign(sub.style, {
     left: `${at.x * frame.width}px`,
     top: `${at.y * frame.height}px`,
-    // An ASS font size is the whole line height; a CSS one is smaller (this font's line is 2.184em).
-    fontSize: `${at.fontSize / 2.184}px`,
-    lineHeight: `${at.fontSize}px`,
+    width: `${at.boxWidth * frame.width}px`,
+    height: `${at.boxHeight * frame.height}px`,
+    transform: "translate(-50%, -50%)",
+    textAlign: at.align,
+    alignItems: "stretch",
+    fontSize: `${at.fontSize}px`,
+    lineHeight: `${at.fontSize * 1.35}px`,
   });
   sub.style.setProperty("--outline", `${2 * at.outline}px`);
-  sub.style.setProperty("--px", `${1 / scale}px`); // one pixel on the screen
-  sub.replaceChildren(...wrap(SAMPLE, at.maxChars).slice(0, 2).map((row) => el("span", "", row)));
+  sub.style.setProperty("--px", `${1 / scale}px`);
+  sub.style.setProperty("--subtitle-handle-size", `${28 / scale}px`);
+  sub.style.setProperty("--subtitle-delete-size", `${28 / scale}px`);
+  subLinesEl.style.alignItems = at.align === "left" ? "flex-start" : at.align === "right" ? "flex-end" : "center";
+  subLinesEl.style.justifyContent = at.position === "top" ? "flex-start" : at.position === "middle" ? "center" : "flex-end";
+  const textToShow = sampleText.trim() ? sampleText : SAMPLE;
+  subLinesEl.replaceChildren(...wrap(textToShow, at.maxChars).slice(0, at.maxRows).map((row) => el("span", "", row)));
 }
 
 function showFrame(width, height) {
   frame = outputSize(width, height);
   $("stage").style.setProperty("--ratio", frame.width / frame.height);
-  drawSubtitle();
+  drawEditor();
 }
 
 function preview(f) {
@@ -91,7 +221,8 @@ function preview(f) {
   video.removeAttribute("src");
   delete video.dataset.broken;
   frame = null;
-  $("subs").hidden = !f;
+  $("subs").hidden = true;
+  document.body.classList.remove("editor-open");
   swipes();
   if (!f) return video.load();
   video.onloadedmetadata = () => {
@@ -103,53 +234,333 @@ function preview(f) {
     showFrame(720, 1280);
   };
   video.src = URL.createObjectURL(f);
+  video.play().then(() => video.pause(), () => {});
+  drawEditor();
+}
+
+let blurRegions = [];
+let selectedBlur = null;
+let gesture = null;
+
+function openEditor() {
+  if (!file) return;
+  $("subs").hidden = false;
+  document.body.classList.add("editor-open");
+  swipes();
+  requestAnimationFrame(drawEditor);
+}
+
+function closeEditor() {
+  $("preview").pause();
+  $("subs").hidden = true;
+  document.body.classList.remove("editor-open");
+  swipes();
+}
+
+function drawEditor() {
   drawSubtitle();
+  drawBlurRegions();
+  updateBlurTools();
+}
+
+function blurStyle(node, region) {
+  Object.assign(node.style, {
+    left: `${region.x * frame.width}px`,
+    top: `${region.y * frame.height}px`,
+    width: `${region.width * frame.width}px`,
+    height: `${region.height * frame.height}px`,
+  });
+  const scale = $("stage").clientWidth / frame.width;
+  node.style.setProperty("--blur", `${region.strength * scale}px`);
+}
+
+function removeBlur(index) {
+  blurRegions.splice(index, 1);
+  selectedBlur = blurRegions.length ? Math.min(index, blurRegions.length - 1) : null;
+  drawBlurRegions();
+  updateBlurTools();
+}
+
+function beginBlurGesture(e, node, index, mode) {
+  if (!e.isPrimary || !frame || gesture) return;
+  e.preventDefault();
+  e.stopPropagation();
+  selectedBlur = index;
+  document.querySelectorAll(".blur-region.selected").forEach((region) => region.classList.remove("selected"));
+  node.classList.add("selected");
+  const box = $("stage").getBoundingClientRect();
+  gesture = {
+    id: e.pointerId,
+    node,
+    index,
+    mode,
+    box,
+    startX: e.clientX,
+    startY: e.clientY,
+    startRegion: { ...blurRegions[index] },
+  };
+  node.setPointerCapture(e.pointerId);
+  updateBlurTools();
+}
+
+function moveBlurGesture(e) {
+  if (e.pointerId !== gesture?.id) return;
+  const { box, index, mode, startRegion, startX, startY } = gesture;
+  const dx = (e.clientX - startX) / box.width;
+  const dy = (e.clientY - startY) / box.height;
+  const region = blurRegions[index];
+  if (mode === "move") {
+    region.x = Math.min(Math.max(startRegion.x + dx, 0), 1 - region.width);
+    region.y = Math.min(Math.max(startRegion.y + dy, 0), 1 - region.height);
+  } else {
+    region.width = Math.min(Math.max(startRegion.width + dx, 0.04), 1 - region.x);
+    region.height = Math.min(Math.max(startRegion.height + dy, 0.04), 1 - region.y);
+  }
+  blurStyle(gesture.node, region);
+}
+
+function endEditorGesture(e) {
+  if (e.pointerId !== gesture?.id) return;
+  const wasSubtitle = gesture.node === $("sub");
+  gesture = null;
+  if (wasSubtitle) {
+    $("sub").classList.remove("dragging");
+    saveChoice();
+  } else {
+    updateBlurTools();
+  }
+}
+
+function drawBlurRegions() {
+  const holder = $("blurRegions");
+  if (!frame) {
+    holder.replaceChildren();
+    return;
+  }
+  holder.replaceChildren(
+    ...blurRegions.map((region, index) => {
+      const node = el("div", `blur-region${index === selectedBlur ? " selected" : ""}`);
+      node.setAttribute("aria-label", `Blur area ${index + 1}; drag to move or use resize handle`);
+      blurStyle(node, region);
+      const remove = el("button", "blur-remove", "×");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `Remove blur area ${index + 1}`);
+      remove.onpointerdown = (e) => e.stopPropagation();
+      remove.onclick = (e) => {
+        e.stopPropagation();
+        removeBlur(index);
+      };
+      const resize = el("button", "blur-resize", "↘");
+      resize.type = "button";
+      resize.setAttribute("aria-label", `Resize blur area ${index + 1}`);
+      resize.onpointerdown = (e) => beginBlurGesture(e, node, index, "resize");
+      node.onpointerdown = (e) => {
+        if (e.target.closest("button")) return;
+        beginBlurGesture(e, node, index, "move");
+      };
+      node.onpointermove = moveBlurGesture;
+      node.onpointerup = node.onpointercancel = endEditorGesture;
+      node.onlostpointercapture = endEditorGesture;
+      node.onclick = () => {
+        selectedBlur = index;
+        drawBlurRegions();
+        updateBlurTools();
+      };
+      node.append(remove, resize);
+      return node;
+    }),
+  );
+}
+
+function updateBlurTools() {
+  const hasSelection = selectedBlur !== null && Boolean(blurRegions[selectedBlur]);
+  $("selectedBlurTools").hidden = !hasSelection;
+  $("blurHint").hidden = hasSelection;
+  $("addBlur").disabled = blurRegions.length >= MAX_BLUR_REGIONS;
+  if (!hasSelection) return;
+  const { strength } = blurRegions[selectedBlur];
+  $("blurStrength").value = strength;
+  $("blurStrengthValue").value = String(strength);
+}
+
+function addBlur() {
+  if (!frame || blurRegions.length >= MAX_BLUR_REGIONS) return;
+  blurRegions.push({ x: 0.36, y: 0.35, width: 0.28, height: 0.24, strength: DEFAULT_BLUR_STRENGTH });
+  selectedBlur = blurRegions.length - 1;
+  drawBlurRegions();
+  updateBlurTools();
 }
 
 function setUpPreview() {
   const sub = $("sub");
+  syncSubtitleControls();
   sub.onpointerdown = (e) => {
-    if (drag || !e.isPrimary) return;
-    e.preventDefault();
-    sub.setPointerCapture(e.pointerId);
-    const box = $("stage").getBoundingClientRect();
-    const at = layout(frame.width, frame.height, choice);
-    // Keep the grabbed spot under the finger instead of jumping to it.
-    drag = { id: e.pointerId, box, dx: e.clientX - at.x * box.width, dy: e.clientY - at.y * box.height };
-    sub.classList.add("dragging");
+    if (e.target.closest("button")) return;
+    beginSubtitleGesture(e, "move");
   };
   sub.onpointermove = (e) => {
-    if (e.pointerId !== drag?.id) return;
-    const { box, dx, dy } = drag;
-    const at = layout(frame.width, frame.height, { ...choice, x: (e.clientX - dx) / box.width, y: (e.clientY - dy) / box.height });
-    Object.assign(choice, { x: at.x, y: at.y });
+    const active = gesture;
+    if (e.pointerId !== active?.id || active.node !== sub) return;
+    const { box } = active;
+    if (active.mode.startsWith("resize-")) {
+      const direction = active.mode.slice("resize-".length);
+      const resized = resizeSubtitleBox(
+        active.startChoice,
+        direction,
+        (e.clientX - active.startX) / box.width,
+        (e.clientY - active.startY) / box.height,
+      );
+      Object.assign(choice, { x: resized.x, y: resized.y, width: resized.width, height: resized.height });
+      syncSubtitleControls();
+      drawSubtitle();
+      return;
+    }
+    const { dx, dy } = active;
+    const rawX = (e.clientX - dx - box.left) / box.width;
+    const rawY = (e.clientY - dy - box.top) / box.height;
+    const snapped = snapToCenter(rawX, rawY);
+    const at = layout(frame.width, frame.height, {
+      ...choice,
+      x: snapped.x,
+      y: snapped.y,
+    });
+    setSnapGuides(snapped.snapX && Math.abs(at.x - 0.5) < 0.001, snapped.snapY && Math.abs(at.y - 0.5) < 0.001);
+    Object.assign(choice, { x: at.x, y: at.y, position: nearestPosition(at.y) });
+    syncSubtitleControls();
     drawSubtitle();
   };
-  sub.onpointerup = sub.onpointercancel = sub.onlostpointercapture = (e) => {
-    if (e.pointerId !== drag?.id) return;
-    drag = null;
-    sub.classList.remove("dragging");
-    saveChoice();
+  sub.onpointerup = sub.onpointercancel = endEditorGesture;
+  sub.onlostpointercapture = endEditorGesture;
+  sub.oncontextmenu = (e) => e.preventDefault();
+  sub.ondblclick = (e) => {
+    if (e.target.closest("button")) return;
+    selectSubTab("text");
+    $("subtitleSampleText")?.focus();
   };
-  sub.oncontextmenu = (e) => e.preventDefault(); // a long press must not open a menu
-  $("form").querySelector(`[name=size][value=${choice.size}]`).defaultChecked = true;
-  $("sizes").onchange = (e) => {
-    choice.size = e.target.value;
+  const touchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+  sub.ontouchstart = (e) => {
+    if (e.touches.length !== 2 || !frame) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (gesture?.node === sub) {
+      gesture = null;
+      sub.classList.remove("dragging");
+      setSnapGuides(false, false);
+    }
+    const at = layout(frame.width, frame.height, choice);
+    pinch = {
+      startDist: Math.max(10, touchDist(e.touches[0], e.touches[1])),
+      startChoice: { ...choice, x: at.x, y: at.y, width: at.boxWidth, height: at.boxHeight },
+    };
+  };
+  sub.ontouchmove = (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const scaled = scaleSubtitlePinch(pinch.startChoice, touchDist(e.touches[0], e.touches[1]) / pinch.startDist);
+    Object.assign(choice, { x: scaled.x, y: scaled.y, width: scaled.width, height: scaled.height });
+    syncSubtitleControls();
+    drawSubtitle();
+  };
+  sub.ontouchend = sub.ontouchcancel = (e) => {
+    if (pinch && e.touches.length < 2) {
+      pinch = null;
+      saveChoice();
+    }
+  };
+  document.querySelectorAll(".sub-tab").forEach((btn) => {
+    btn.onclick = () => selectSubTab(btn.dataset.subTab);
+  });
+  $("subtitleSampleText").oninput = (e) => {
+    sampleText = e.target.value;
+    drawSubtitle();
+  };
+  $("resetSampleText").onclick = () => {
+    sampleText = SAMPLE;
+    $("subtitleSampleText").value = SAMPLE;
+    drawSubtitle();
+  };
+  $("subtitleStyle").onchange = (e) => {
+    if (e.target.name !== "subtitleStyle") return;
+    choice.style = normalizeSubtitleStyle(e.target.value);
+    syncSubtitleControls();
+    saveChoice();
+    drawSubtitle();
+  };
+  $("preview").onclick = () => ($("preview").paused ? $("preview").play() : $("preview").pause());
+  $("preview").onplay = () => ($("previewPlay").textContent = "Pause");
+  $("preview").onpause = () => ($("previewPlay").textContent = "Play");
+  $("previewPlay").onclick = () => ($("preview").paused ? $("preview").play() : $("preview").pause());
+  $("editVideo").onclick = openEditor;
+  $("closeEditor").onclick = closeEditor;
+  $("saveEditor").onclick = closeEditor;
+  $("addBlur").onclick = addBlur;
+  $("removeBlur").onclick = () => selectedBlur !== null && removeBlur(selectedBlur);
+  $("blurStrength").oninput = (e) => {
+    if (selectedBlur === null) return;
+    const region = blurRegions[selectedBlur];
+    region.strength = Number(e.target.value);
+    $("blurStrengthValue").value = e.target.value;
+    blurStyle($("blurRegions").children[selectedBlur], region);
+  };
+  $("subtitlePosition").onchange = (e) => {
+    if (e.target.name !== "subtitlePosition") return;
+    choice.position = e.target.value;
+    choice.y = positionCenter(choice.position);
+    const at = layout(frame?.width || 100, frame?.height || 100, choice);
+    Object.assign(choice, { x: at.x, y: at.y });
+    syncSubtitleControls();
+    saveChoice();
+    drawSubtitle();
+  };
+  $("subtitleFontSize").oninput = (e) => {
+    choice.fontScale = Number(e.target.value) / 100;
+    $("subtitleFontSizeValue").value = `${e.target.value}%`;
+    saveChoice();
+    drawSubtitle();
+  };
+  $("subtitleWidth").oninput = (e) => {
+    choice = setSubtitleBoxDimension(choice, "width", Number(e.target.value) / 100);
+    syncSubtitleControls();
+    saveChoice();
+    drawSubtitle();
+  };
+  $("subtitleHeight").oninput = (e) => {
+    choice = setSubtitleBoxDimension(choice, "height", Number(e.target.value) / 100);
+    syncSubtitleControls();
+    saveChoice();
+    drawSubtitle();
+  };
+  $("subtitleAlignment").onchange = (e) => {
+    if (e.target.name !== "subtitleAlignment") return;
+    choice.align = e.target.value;
+    syncSubtitleControls();
     saveChoice();
     drawSubtitle();
   };
   $("resetSub").onclick = () => {
-    choice = { ...DEFAULTS };
-    $("form").querySelector(`[name=size][value=${choice.size}]`).checked = true;
+    choice = { ...DEFAULTS, style: DEFAULT_STYLE };
+    setSnapGuides(false, false);
+    syncSubtitleControls();
+    saveChoice();
+    drawSubtitle();
+  };
+  $("addSubtitle").onclick = () => {
+    choice.visible = true;
+    syncSubtitleControls();
     saveChoice();
     drawSubtitle();
   };
   $("burn").onchange = drawSubtitle;
-  new ResizeObserver(drawSubtitle).observe($("stage"));
+  new ResizeObserver(drawEditor).observe($("stage"));
 }
 
 function choose(f) {
   formError("");
+  if (f !== file) {
+    blurRegions = [];
+    selectedBlur = null;
+  }
   file = f;
   if (f && f.size > config.maxMb * 1e6) {
     formError(`That file is over ${config.maxMb} MB.`);
@@ -157,6 +568,7 @@ function choose(f) {
   }
   $("pick").textContent = file ? `${file.name} (${(file.size / 1e6).toFixed(1)} MB)` : "Choose a video";
   $("go").disabled = !file;
+  $("editVideo").disabled = !file;
   preview(file);
 }
 
@@ -175,7 +587,22 @@ function upload(e) {
   show("progress");
   step("uploading", 0);
   tg.enableClosingConfirmation();
-  const q = new URLSearchParams({ name: file.name, voice: $("voice").value, language: $("language").value, background: $("background").value, burn: $("burn").value, size: choice.size });
+  const q = new URLSearchParams({
+    name: file.name,
+    voice: $("voice").value,
+    language: $("language").value,
+    background: $("background").value,
+    burn: $("burn").value,
+    size: choice.size,
+    fontScale: choice.fontScale.toFixed(3),
+    sw: choice.width.toFixed(4),
+    sh: choice.height.toFixed(4),
+    align: choice.align,
+    position: choice.position,
+    visible: choice.visible ? "1" : "0",
+    style: normalizeSubtitleStyle(choice.style),
+    blur: JSON.stringify(blurRegions),
+  });
   // Send what the preview shows.
   const at = frame ? layout(frame.width, frame.height, choice) : choice;
   q.set("sx", at.x.toFixed(4));
@@ -292,10 +719,10 @@ async function home() {
   clearTimeout(timer);
   current = null;
   tg.BackButton.hide();
+  closeEditor();
   $("video").pause();
-  // reset() restores each control's default, so make the current size the default.
-  $("form").querySelector(`[name=size][value=${choice.size}]`).defaultChecked = true;
   $("form").reset();
+  syncSubtitleControls();
   choose(null);
   show("form");
   try {
