@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { createReadStream, createWriteStream, existsSync } from “node:fs”;
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
@@ -82,16 +82,16 @@ function json(res, code, body) {
 
 function view(job) {
   const { user, ...rest } = job;
-  if (job.status !== “done”) return rest;
+  if (job.status !== "done") return rest;
 
   const files = {
-    video: signFile(job.id, “dubbed.mp4”),
+    video: signFile(job.id, "dubbed.mp4"),
     srt: signFile(job.id, “subtitles.srt”),
     vtt: signFile(job.id, “subtitles.vtt”)
   };
 
-  if (existsSync(path.join(DATA, job.id, “dub.wav”))) {
-    files.dub = signFile(job.id, “dub.wav”);
+  if (existsSync(path.join(DATA, job.id, "dub.wav"))) {
+    files.dub = signFile(job.id, "dub.wav");
   }
 
   return { ...rest, files };
@@ -217,7 +217,7 @@ const OUTPUTS = {
   "dubbed.mp4": ["video/mp4", ".myanmar.mp4"],
   "subtitles.srt": ["application/x-subrip; charset=utf-8", ".my.srt"],
   "subtitles.vtt": ["text/vtt; charset=utf-8", ".my.vtt"],
-“dub.wav”: [“audio/wav”, “.my.dub.wav”],
+"dub.wav": ["audio/wav", ".my.dub.wav"],
 };
 
 async function route(req, res) {
