@@ -86,8 +86,8 @@ function view(job) {
 
   const files = {
     video: signFile(job.id, "dubbed.mp4"),
-    srt: signFile(job.id, “subtitles.srt”),
-    vtt: signFile(job.id, “subtitles.vtt”)
+    srt: signFile(job.id, "subtitles.srt"),
+    vtt: signFile(job.id, "subtitles.vtt")
   };
 
   if (existsSync(path.join(DATA, job.id, "dub.wav"))) {
