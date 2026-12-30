@@ -229,6 +229,6 @@ export async function processVideo({ dir, voice, language, background, burn, sub
   const dub = await buildDub(lines, voice, duration, dir, (n, total) => report("speaking", 40 + Math.round((n / total) * 40), lines));
   report("rendering", 85, lines);
   await render({ dir, lines, dub, duration, width, height, background, burn, subtitle, blurRegions });
-  await Promise.all([speech, dub].map((f) => rm(f, { force: true })));
+  await rm(speech, { force: true });
   return lines;
 }
