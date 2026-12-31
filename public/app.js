@@ -18,9 +18,12 @@ import { DEFAULT_BLUR_STRENGTH, MAX_BLUR_REGIONS, normalizeBlurRegions } from ".
 
 const tg = window.Telegram?.WebApp;
 const $ = (id) => document.getElementById(id);
-const sections = ["gate", "form", "history", "progress", "failed", "result"];
+const sections = ["vxHome", "vxPlaceholder", "gate", "form", "history", "progress", "failed", "result"];
 const show = (...names) => {
   sections.forEach((s) => ($(s).hidden = !names.includes(s)));
+  const stitch = names.includes("vxHome") || names.includes("vxPlaceholder");
+  document.body.classList.toggle("vx-stitch", stitch);
+  if ($("vxNavWrap")) $("vxNavWrap").hidden = !stitch;
   swipes();
 };
 const el = (tag, cls, text = "") => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -715,6 +718,152 @@ function result(job) {
   show("result");
 }
 
+let vxToastTimer;
+function vxToast(text) {
+  const node = $("vxToast");
+  if (!node) return;
+  node.textContent = text;
+  node.hidden = false;
+  clearTimeout(vxToastTimer);
+  vxToastTimer = setTimeout(() => { node.hidden = true; }, 1800);
+}
+
+function vxSetTab(id) {
+  document.querySelectorAll("#vxBottomNav .vx-nav-btn").forEach((btn) => {
+    const active = btn.dataset.vxTab === id;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+}
+
+function vxTelegramId() {
+  return tg?.initDataUnsafe?.user?.id ?? "Telegram ID (auto)";
+}
+
+function openPlaceholder(route) {
+  closeEditor();
+  vxSetTab(route === "voice" || route === "tts" || route === "settings" ? route : "home");
+  tg.BackButton.show();
+  const titleEl = $("vxPlaceholderTitle");
+  const subEl = $("vxPlaceholderSub");
+  const bodyEl = $("vxPlaceholderBody");
+
+  const copy = {
+    voice: {
+      title: "Voice Studio",
+      sub: "စာသားမှ အသံတူ Clone ဖန်တီးရန်",
+      body: [el("p", "", "Voice cloning tools will be connected in a later phase. Use Back to Home to return to the dashboard.")],
+    },
+    tts: {
+      title: "TTS Studio",
+      sub: "မြန်မာစာသားမှ အသံဖိုင် အမြန်ဖန်တီးရန်",
+      body: [el("p", "", "Standalone Myanmar text-to-speech controls will be connected in a later phase without affecting existing backend endpoints.")],
+    },
+    download: {
+      title: "ဗီဒီယို ဒေါင်းလုဒ်",
+      sub: "YouTube၊ TikTok၊ Facebook link downloader",
+      body: [el("p", "", "Link import and media download controls will be implemented in a later phase.")],
+    },
+    support: {
+      title: "Support သို့ ဆက်သွယ်ရန်",
+      sub: "@VoiceXAIAdmin",
+      body: [el("p", "", "Contact @VoiceXAIAdmin in Telegram if you run into any issue with dubbing, subtitles, or exports.")],
+    },
+    settings: {
+      title: "Settings",
+      sub: "Account & App Info (Read-Only)",
+      body: (() => {
+        const nameRow = el("div", "vx-info-row");
+        nameRow.append(el("span", "dim", "Telegram Name"), el("strong", "", config.name || "Owner"));
+        const idRow = el("div", "vx-info-row");
+        idRow.append(el("span", "dim", "User ID"), el("strong", "", String(vxTelegramId())));
+        const statusRow = el("div", "vx-info-row");
+        statusRow.append(el("span", "dim", "Server Status"), el("strong", "", config.ready ? "အဆင်သင့်" : "ပြင်ဆင်နေဆဲ"));
+        const limitRow = el("div", "vx-info-row");
+        limitRow.append(el("span", "dim", "Video Limit"), el("strong", "", `${config.maxMinutes} min · ${config.maxMb} MB`));
+        const note = el("p", "vx-info-note", "API keys are configured strictly on the server and are never entered in this interface.");
+        return [nameRow, idRow, statusRow, limitRow, note];
+      })(),
+    },
+  };
+
+  const view = copy[route] || copy.settings;
+  titleEl.textContent = view.title;
+  subEl.textContent = view.sub;
+  bodyEl.replaceChildren(...view.body);
+  show("vxPlaceholder");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function openRecap() {
+  closeEditor();
+  vxSetTab("recap");
+  tg.BackButton.show();
+  show("form");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (!config.ready) formError("The app is not fully set up yet. The owner needs to add its API keys.");
+}
+
+async function openHistory() {
+  closeEditor();
+  tg.BackButton.show();
+  show("history");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  await refreshJobs(false);
+}
+
+function vxNavigate(route) {
+  if (route === "home") return home();
+  if (route === "recap") return openRecap();
+  if (route === "history") return openHistory();
+  return openPlaceholder(route);
+}
+
+function setupVxHome() {
+  $("vxUserName").textContent = config.name || "Owner";
+  $("vxUserId").textContent = `User ID: ${vxTelegramId()}`;
+  const badge = $("vxReadyBadge");
+  const readyText = $("vxReadyText");
+  if (config.ready) {
+    badge.classList.remove("is-pending");
+    readyText.textContent = "အဆင်သင့်";
+  } else {
+    badge.classList.add("is-pending");
+    readyText.textContent = "ပြင်ဆင်နေဆဲ";
+  }
+  document.querySelectorAll("[data-vx-route]").forEach((btn) => {
+    btn.onclick = () => vxNavigate(btn.dataset.vxRoute);
+  });
+  document.querySelectorAll("[data-vx-toast]").forEach((btn) => {
+    btn.onclick = () => vxToast(btn.dataset.vxToast);
+  });
+  document.querySelectorAll("#vxBottomNav .vx-nav-btn").forEach((btn) => {
+    btn.onclick = () => vxNavigate(btn.dataset.vxTab);
+  });
+}
+
+async function refreshJobs(showWithForm = false) {
+  try {
+    const list = await api("jobs");
+    if (current) return;
+    const labels = { done: "Ready", failed: "Failed" };
+    $("jobs").replaceChildren(
+      ...(list.length
+        ? list.map((j) => {
+            const row = el("div", "job");
+            row.append(el("span", "", j.name), el("span", "", labels[j.status] || "Working…"));
+            row.onclick = () => open(j.id);
+            return row;
+          })
+        : [el("p", "dim", "No videos yet.")]),
+    );
+    if (showWithForm && list.length) show("form", "history");
+  } catch (err) {
+    formError(err.message);
+  }
+}
+
 async function home() {
   clearTimeout(timer);
   current = null;
@@ -724,23 +873,10 @@ async function home() {
   $("form").reset();
   syncSubtitleControls();
   choose(null);
-  show("form");
-  try {
-    const list = await api("jobs");
-    if (current) return;
-    const labels = { done: "Ready", failed: "Failed" };
-    $("jobs").replaceChildren(
-      ...list.map((j) => {
-        const row = el("div", "job");
-        row.append(el("span", "", j.name), el("span", "", labels[j.status] || "Working…"));
-        row.onclick = () => open(j.id);
-        return row;
-      }),
-    );
-    if (list.length) show("form", "history");
-  } catch (err) {
-    formError(err.message);
-  }
+  vxSetTab("home");
+  show("vxHome");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  await refreshJobs(false);
 }
 
 async function start() {
@@ -756,6 +892,7 @@ async function start() {
   }
   $("greeting").textContent = `Hi ${config.name}. Video in, Myanmar voice and subtitles out.`;
   $("limits").textContent = `Any language · up to ${config.maxMinutes} minutes and ${config.maxMb} MB`;
+  setupVxHome();
   setUpPreview();
   $("file").onchange = (e) => choose(e.target.files[0]);
   $("form").onsubmit = upload;
