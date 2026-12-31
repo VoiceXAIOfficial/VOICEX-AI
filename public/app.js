@@ -15,6 +15,7 @@ import {
   wrap,
 } from "./subtitle-layout.js";
 import { DEFAULT_BLUR_STRENGTH, MAX_BLUR_REGIONS, normalizeBlurRegions } from "./video-editor.js";
+import { mountVoiceStudio, resetVoiceStudioHeaderPill } from "./voice-studio.js";
 
 const tg = window.Telegram?.WebApp;
 const $ = (id) => document.getElementById(id);
@@ -745,10 +746,20 @@ function openPlaceholder(route) {
   closeEditor();
   vxSetTab(route === "voice" || route === "tts" || route === "settings" ? route : "home");
   tg.BackButton.show();
+  resetVoiceStudioHeaderPill();
   const titleEl = $("vxPlaceholderTitle");
   const subEl = $("vxPlaceholderSub");
   const bodyEl = $("vxPlaceholderBody");
 
+  if (route === "voice") {
+    titleEl.textContent = "Voice Studio";
+    subEl.textContent = "စာသားမှ အသံတူ Clone ဖန်တီးရန်";
+    bodyEl.replaceChildren();
+    show("vxPlaceholder");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    mountVoiceStudio({ container: bodyEl, tg, api });
+    return;
+  }
   const copy = {
     voice: {
       title: "Voice Studio",
@@ -873,6 +884,7 @@ async function home() {
   $("form").reset();
   syncSubtitleControls();
   choose(null);
+  resetVoiceStudioHeaderPill();
   vxSetTab("home");
   show("vxHome");
   window.scrollTo({ top: 0, behavior: "smooth" });
