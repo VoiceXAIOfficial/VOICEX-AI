@@ -293,5 +293,7 @@ server.requestTimeout = 30 * 60_000; // slow uploads
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`VoiceX AI on :${PORT}`);
   if (missing().length) console.warn("Missing variables:", missing().join(", "));
+  console.log("Voice Studio readiness:", JSON.stringify(voiceStudio.startupSummary()));
+
   if (process.env.APP_URL && process.env.TELEGRAM_BOT_TOKEN) setMenuButton(process.env.APP_URL).catch((e) => console.error(e.message));
 });
