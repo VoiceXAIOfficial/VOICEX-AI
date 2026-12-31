@@ -785,6 +785,18 @@ export function createVoiceStudioService({
     handleFileRoute,
     grantMinutes,
     waitForIdle,
+    startupSummary: () => {
+  const cfg = getCambConfig(env);
+  return {
+    cambState: cfg.cambState,
+    ownerIdsConfigured: parseOwnerIds(env).size > 0,
+    model: cfg.model,
+    format: cfg.format,
+    maxChars: cfg.maxChars,
+    defaultMinutes: defaultMinutes(),
+  };
+},
+
     stats: () => ({
       voices: voices.length,
       jobs: jobs.size,
