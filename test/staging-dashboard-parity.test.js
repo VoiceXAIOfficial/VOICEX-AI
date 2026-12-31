@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const css = fs.readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+const appJs = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const serverJs = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8");
+
+test("staging/dashboard-ui matches approved AI Studio Preview SVGs, tokens, glass buttons, and Myanmar text", () => {
+  assert.match(html, /viewBox="0 0 48 48"/);
+  assert.match(html, /fill="#0b1530"/);
+  assert.match(html, /stop-color="#34d399"/);
+  assert.match(html, /viewBox="0 0 30 20"/);
+  assert.match(html, /height:22px;background:#2563eb/);
+  assert.match(html, /height:18px;background:#111827/);
+  assert.match(html, /Noto\+Sans\+Myanmar/);
+  assert.match(html, /Plus\+Jakarta\+Sans/);
+  assert.match(html, /Owner/);
+  assert.match(html, /စတင် ဖန်တီးရန်/);
+  assert.match(html, /ကိရိယာ နှင့် မှတ်တမ်း/);
+  assert.match(html, /@VoiceXAIAdmin/);
+  assert.match(html, /data-vx-tab="home"[\s\S]*ပင်မ/);
+  assert.match(html, /data-vx-tab="voice"[\s\S]*အသံတူ/);
+  assert.match(html, /data-vx-tab="tts"[\s\S]*စာဖတ်/);
+  assert.match(html, /data-vx-tab="recap"[\s\S]*ဗီဒီယို/);
+  assert.match(html, /data-vx-tab="settings"[\s\S]*ဆက်တင်/);
+  assert.doesNotMatch(html, /ASSEMBLYAI_API_KEY|GEMINI_API_KEY|CAMB_API_KEY|TELEGRAM_BOT_TOKEN/);
+  assert.match(css, /--vx-bg:\s*#f6f7fa/);
+  assert.match(css, /linear-gradient\(135deg, rgba\(255, 224, 220, 0\.88\)/);
+  assert.match(css, /linear-gradient\(135deg, rgba\(226, 218, 255, 0\.9\)/);
+  assert.match(css, /linear-gradient\(135deg, rgba\(206, 240, 255, 0\.9\)/);
+  assert.match(css, /backdrop-filter:\s*blur\(18px\) saturate\(150%\)/);
+  assert.match(css, /@media \(min-width: 640px\)/);
+  assert.match(css, /@media \(min-width: 1024px\)/);
+});
+
+test("staging/dashboard-ui keeps Recap Maker dubbing flow, Back nav, and backend untouched", () => {
+  assert.match(appJs, /function openRecap\(\)[\s\S]*?show\("form"\)/);
+  assert.match(appJs, /function openPlaceholder\(/);
+  assert.match(appJs, /tg\.BackButton\.onClick\(home\)/);
+  assert.match(appJs, /show\("vxHome"\)/);
+  assert.match(serverJs, /authenticate\(req\)/);
+  assert.match(serverJs, /dub\.wav/);
+  assert.doesNotMatch(serverJs, /OWNER_TELEGRAM_ID/);
+});
