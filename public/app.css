@@ -420,3 +420,31 @@ body.vx-stitch #appHeader { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .vx-press, .vx-toast { transition: none !important; animation: none !important; }
 }
+
+
+/* Voice Studio Phase 1 — scoped tiny tinted iOS glass buttons */
+.vs-stack { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.vs-card { background: rgba(255,255,255,0.92); border: 1px solid rgba(15,23,42,0.08); border-radius: 22px; padding: 14px; box-shadow: 0 8px 24px -16px rgba(15,23,42,0.18); }
+.vs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.vs-title-row { display: flex; align-items: center; gap: 8px; }
+.vs-num { width: 26px; height: 26px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #5b21b6; background: linear-gradient(145deg, rgba(237,233,254,0.96), rgba(221,214,254,0.92)); border: 1px solid rgba(139,92,246,0.3); }
+.vs-textarea { width: 100%; min-height: 112px; resize: vertical; border-radius: 16px; border: 1px solid rgba(148,163,184,0.4); background: rgba(248,250,252,0.85); color: #0f172a; padding: 12px; font: inherit; font-size: 14px; line-height: 1.7; box-sizing: border-box; }
+.vs-textarea:focus { outline: none; border-color: #8b5cf6; background: #fff; }
+.vs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.vs-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: rgba(241,245,249,0.9); border: 1px solid rgba(203,213,225,0.6); border-radius: 16px; padding: 4px; }
+.vs-seg-btn { min-height: 40px; border: 0; border-radius: 12px; background: transparent; color: #475569; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.vs-tglass-purple { background: linear-gradient(145deg, rgba(243,232,255,0.85), rgba(221,214,254,0.75)); border: 1px solid rgba(147,51,234,0.28); color: #5b21b6; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.vs-tglass-green { background: linear-gradient(145deg, rgba(236,253,245,0.88), rgba(167,243,208,0.68)); border: 1px solid rgba(16,185,129,0.3); color: #065f46; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.vs-tglass-red { background: linear-gradient(145deg, rgba(255,241,242,0.9), rgba(254,205,211,0.72)); border: 1px solid rgba(244,63,94,0.28); color: #9f1239; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.vs-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.vs-cta { width: 100%; min-height: 50px; border-radius: 16px; font: inherit; font-size: 15.5px; font-weight: 800; cursor: pointer; color: #fff; background: linear-gradient(135deg, rgba(124,58,237,0.95), rgba(147,51,234,0.92)); border: 1px solid rgba(255,255,255,0.35); box-shadow: 0 14px 28px -12px rgba(124,58,237,0.5); }
+.vs-cta:disabled { opacity: 0.6; cursor: not-allowed; }
+.vs-alert { border-radius: 14px; padding: 10px 12px; font-size: 12.5px; font-weight: 600; line-height: 1.6; }
+.vs-input { width: 100%; min-height: 38px; border-radius: 12px; border: 1px solid rgba(203,213,225,0.9); background: #fff; padding: 0 10px; font: inherit; font-size: 13px; box-sizing: border-box; color: #0f172a; }
+.vs-voice-item { border: 1px solid rgba(226,232,240,0.9); background: #fff; border-radius: 16px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.vs-voice-item.is-selected { border-color: rgba(139,92,246,0.55); background: rgba(245,243,255,0.65); }
+.vs-audio { width: 100%; height: 38px; margin-top: 8px; }
+.vs-meta { font-size: 11.5px; color: #64748b; }
+.vs-empty { border: 1px dashed rgba(203,213,225,0.9); border-radius: 16px; background: rgba(248,250,252,0.7); padding: 18px 12px; text-align: center; color: #475569; font-size: 12.5px; }
+.vs-slider-row { display: flex; align-items: center; gap: 8px; }
+.vs-slider { width: 100%; accent-color: #7c3aed; }
