@@ -25,9 +25,23 @@ export function getCambConfig(env = process.env) {
   const formatRaw = String(env.CAMB_TTS_FORMAT || "mp3").trim().toLowerCase();
   const format = SUPPORTED_FORMATS.has(formatRaw) ? formatRaw : "mp3";
   const model = String(env.CAMB_SPEECH_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  const ready = Boolean(env.CAMB_API_KEY && env.CAMB_API_KEY.trim());
-  return { ready, model, format, maxChars };
-}
+  const hasKey = Object.hasOwn(env, "CAMB_API_KEY") &&
+  env.CAMB_API_KEY !== undefined &&
+  env.CAMB_API_KEY !== null;
+
+const trimmedKey = hasKey ? String(env.CAMB_API_KEY).trim() : "";
+
+const cambState = !hasKey
+  ? "missing"
+  : trimmedKey
+    ? "configured"
+    : "empty_or_whitespace";
+
+const ready = cambState === "configured";
+
+return { ready, cambState, model, format, maxChars };
+
+
 
 function redactSecrets(text) {
   return String(text || "").replace(/[A-Za-z0-9_*-]{24,}/g, "[redacted]").slice(0, 400);
