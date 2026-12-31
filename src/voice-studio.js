@@ -714,6 +714,8 @@ export function createVoiceStudioService({
         minutesBalance: acct.balanceMinutes,
         maxChars: cfg.maxChars,
         cambReady: cfg.ready,
+        cambState: cfg.cambState,
+
         model: cfg.model,
         format: cfg.format,
         maxSampleMb: maxSampleMb(),
