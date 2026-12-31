@@ -13,6 +13,7 @@ import { processVideo } from "./src/pipeline.js";
 import { VOICES } from "./src/speak.js";
 import { LANGUAGES } from "./src/transcribe.js";
 import { sendVideo, setMenuButton } from "./src/telegram.js";
+import { createVoiceStudioService } from "./src/voice-studio.js";
 
 const root = import.meta.dirname;
 const DATA = process.env.DATA_DIR || path.join(root, "data");
@@ -38,7 +39,7 @@ const remove = (job) => (jobs.delete(job.id), rm(path.join(DATA, job.id), { recu
 async function load() {
   await mkdir(DATA, { recursive: true });
   for (const id of await readdir(DATA)) {
-    if (id === "lost+found") continue;
+    if (id === "lost+found" || id === "voice-studio") continue;
     try {
       const job = JSON.parse(await readFile(path.join(DATA, id, "job.json"), "utf8"));
       if (!finished(job)) Object.assign(job, { status: "failed", error: "The server restarted while this was processing. Upload it again." });
@@ -210,6 +211,7 @@ const PAGES = {
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/subtitle-layout.js": ["subtitle-layout.js", "text/javascript; charset=utf-8"],
   "/video-editor.js": ["video-editor.js", "text/javascript; charset=utf-8"],
+  "/voice-studio.js": ["voice-studio.js", "text/javascript; charset=utf-8"],
   // The export's own font, so the preview has the same letter shapes and widths.
   "/myanmar.ttf": [process.env.SUBTITLE_FONT || "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf", "font/ttf"],
 };
@@ -239,8 +241,10 @@ async function route(req, res) {
     return sendFile(req, res, path.join(DATA, job.id, f[2]), headers);
   }
 
+  if (get && (await voiceStudio.handleFileRoute(req, res, url))) return;
   if (!url.pathname.startsWith("/api/")) throw new UserError("Not found", 404);
   const user = authenticate(req); // every API call needs a valid Telegram sign-in
+  if (await voiceStudio.handleApiRoute(req, res, url, user)) return;
 
   if (url.pathname === "/api/me" && get) {
     return json(res, 200, { name: user.first_name, ready: !missing().length, maxMb: MAX_MB, maxMinutes: MAX_MINUTES });
@@ -267,6 +271,8 @@ async function route(req, res) {
   throw new UserError("Method not allowed", 405);
 }
 
+const voiceStudio = createVoiceStudioService({ dataDir: DATA, sendFile, json });
+await voiceStudio.init();
 await load();
 await cleanup();
 setInterval(cleanup, 3600_000).unref();
