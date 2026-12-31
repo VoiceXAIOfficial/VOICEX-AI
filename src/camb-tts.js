@@ -40,7 +40,7 @@ const cambState = !hasKey
 const ready = cambState === "configured";
 
 return { ready, cambState, model, format, maxChars };
-
+}
 
 
 function redactSecrets(text) {
