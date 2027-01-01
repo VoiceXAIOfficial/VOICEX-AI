@@ -1,0 +1,33 @@
+name: Test Edge TTS MP3
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-mp3:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Edge TTS
+        run: pip install edge-tts==7.4.3
+
+      - name: Generate MP3
+        run: |
+          python -m edge_tts \
+            --text Hello \
+            --voice en-US-AriaNeural \
+            --write-media test.mp3
+
+      - name: Check MP3
+        run: test -s test.mp3
+
+      - name: Save MP3
+        uses: actions/upload-artifact@v4
+        with:
+          name: edge-tts-test
+          path: test.mp3
