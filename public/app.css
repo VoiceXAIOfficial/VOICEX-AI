@@ -140,6 +140,74 @@ body.vx-stitch main {
   margin: 0 auto;
   padding: calc(12px + var(--tg-content-safe-area-inset-top, 0px)) 0 calc(96px + env(safe-area-inset-bottom));
 }
+body.vx-tts {
+  --vx-bg: #0B1020;
+  --vx-surface: #151A2E;
+  --vx-ink: #F9FAFB;
+  --vx-muted: #B8B5CA;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--vx-bg);
+  color: var(--vx-ink);
+}
+body.vx-tts main {
+  height: 100%;
+  overflow: hidden;
+  padding: calc(8px + var(--tg-content-safe-area-inset-top, 0px)) 0 0;
+}
+body.vx-tts #vxPlaceholder {
+  height: calc(100% - 68px - max(12px, env(safe-area-inset-bottom)));
+  padding-bottom: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+body.vx-tts #vxPlaceholder .vx-shell { max-width: 720px; padding: 0 8px; }
+body.vx-tts .vx-placeholder-shell { max-width: none; }
+body.vx-tts .vx-ph-card {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+body.vx-tts .vx-topbar,
+body.vx-tts .vx-nav {
+  background: rgba(21, 26, 46, 0.94);
+  border-color: #29243F;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+body.vx-tts .vx-brand-name,
+body.vx-tts .vx-ph-title { color: #F9FAFB; }
+body.vx-tts .vx-plan-badge {
+  background: #29243F;
+  border-color: #51476C;
+  color: #DDD6FE;
+}
+body.vx-tts .vx-pill-btn,
+body.vx-tts .vx-icon-btn,
+body.vx-tts .vx-back-btn { color: #F9FAFB; }
+body.vx-tts .vx-pill-btn { background: #29243F; }
+body.vx-tts .vx-back-btn {
+  background: #29243F;
+  border: 1px solid #51476C;
+}
+body.vx-tts .vx-ph-sub,
+body.vx-tts .vx-ph-body { color: #B8B5CA; }
+body.vx-tts .vx-nav-btn { color: #B8B5CA; }
+body.vx-tts .vx-nav-btn:hover,
+body.vx-tts .vx-nav-btn.active {
+  background: #29243F;
+  color: #F9FAFB;
+  box-shadow: inset 0 0 0 1px #8B5CF6;
+}
+body.vx-tts .vx-nav-btn:focus-visible { outline-color: #A78BFA; }
+@media (max-width: 359px) {
+  body.vx-tts .vx-topbar { gap: 4px; padding: 6px; }
+  body.vx-tts .vx-plan-badge,
+  body.vx-tts .vx-topbar-actions > button:first-child { display: none; }
+}
 body.vx-stitch #appHeader { display: none; }
 .vx-legacy-bar { margin-bottom: 10px; }
 #legacyBack { width: auto; padding: 8px 14px; font-size: 13px; }

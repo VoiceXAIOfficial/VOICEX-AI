@@ -6,83 +6,147 @@ export function mountTtsStudio({ container }) {
     <div class="tts-studio">
       <style>
         .tts-studio {
+          display: grid;
+          gap: 12px;
+          width: 100%;
+          min-width: 0;
           color: #F9FAFB;
           font-family: "Noto Sans Myanmar", sans-serif;
         }
         .tts-card {
+          min-width: 0;
           background: #151A2E;
           border: 1px solid #353052;
-          border-radius: 22px;
-          padding: 18px;
-          margin: 16px 0;
+          border-radius: 20px;
+          padding: 14px;
+          margin: 0;
+          box-shadow: 0 12px 28px rgb(0 0 0 / 18%);
         }
         .tts-studio h3 {
           margin: 0 0 16px;
-          font-size: 18px;
+          font-size: 17px;
+          line-height: 1.55;
         }
         .tts-studio textarea,
         .tts-studio select {
+          display: block;
           width: 100%;
+          min-width: 0;
           box-sizing: border-box;
           background: #0B1020;
           color: #F9FAFB;
-          border: 1px solid #575071;
-          border-radius: 15px;
-          padding: 14px;
+          border: 1px solid #51476C;
+          border-radius: 14px;
+          padding: 13px;
           font: inherit;
         }
         .tts-studio textarea {
-          min-height: 180px;
+          min-height: 150px;
           resize: vertical;
+          line-height: 1.75;
         }
         .tts-studio button {
           background: #29243F;
           color: #F9FAFB;
           border: 1px solid #51476C;
-          border-radius: 14px;
-          padding: 12px;
+          border-radius: 13px;
+          min-height: 46px;
+          padding: 10px 12px;
           font: inherit;
           cursor: pointer;
+          overflow-wrap: anywhere;
+        }
+        .tts-studio button:disabled {
+          opacity: .48;
+          cursor: not-allowed;
         }
         .tts-studio button:focus-visible,
         .tts-studio select:focus-visible,
         .tts-studio textarea:focus-visible {
-          outline: 3px solid #C4B5FD;
+          outline: 3px solid #A78BFA;
+          outline-offset: 2px;
         }
         .tts-row {
           display: flex;
-          gap: 10px;
+          gap: 8px;
           align-items: center;
+          min-width: 0;
+          margin-top: 12px;
         }
         .tts-row button {
           flex: 1;
+          min-width: 0;
         }
         .tts-field {
-          margin-top: 22px;
+          margin-top: 18px;
         }
         .tts-field label {
           display: block;
-          margin-bottom: 10px;
+          margin-bottom: 8px;
+          color: #E5E7EB;
+          font-weight: 600;
+        }
+        .tts-select-wrap {
+          position: relative;
+        }
+        .tts-studio select {
+          appearance: auto;
+          min-height: 48px;
+          padding-right: 36px;
+          accent-color: #8B5CF6;
+        }
+        .tts-engine-active {
+          background: #8B5CF6 !important;
+          border-color: #A78BFA !important;
+          color: #fff !important;
+          box-shadow: 0 0 0 2px rgb(139 92 246 / 22%);
+        }
+        .tts-preview {
+          width: 100%;
+          background: #201A35 !important;
+          border-color: #7556BB !important;
+          color: #E9DDFF !important;
+          text-align: center;
+        }
+        .tts-muted {
+          margin: 0;
+          color: #B8B5CA;
+          font-size: 13px;
+          line-height: 1.6;
+          overflow-wrap: anywhere;
+        }
+        .tts-counter {
+          text-align: right;
+          margin: -4px 0 8px;
+          font-variant-numeric: tabular-nums;
         }
         .tts-slider {
           display: flex;
           align-items: center;
-          gap: 10px;
+          gap: 8px;
+          min-width: 0;
         }
         .tts-slider input {
           flex: 1;
           min-width: 0;
+          width: 0;
           accent-color: #8B5CF6;
         }
         .tts-slider button {
           flex: none;
-          width: 44px;
+          width: 42px;
+          padding: 8px;
+          font-size: 20px;
         }
         .tts-primary {
           width: 100%;
           background: #8B5CF6 !important;
+          border-color: #A78BFA !important;
           font-weight: bold !important;
-          padding: 17px !important;
+          min-height: 56px !important;
+          padding: 14px !important;
+          font-size: 17px !important;
+          box-shadow: 0 8px 22px rgb(139 92 246 / 24%);
         }
         .tts-result {
           border-color: #8B5CF6;
@@ -91,19 +155,29 @@ export function mountTtsStudio({ container }) {
           width: 100%;
           margin: 12px 0;
         }
-        .tts-muted {
-          color: #B8B5CA;
-          font-size: 13px;
+        .tts-actions {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+          margin-top: 12px;
         }
+        .tts-actions button { min-width: 0; }
         .tts-studio [hidden] {
           display: none !important;
+        }
+        @media (max-width: 359px) {
+          .tts-card { padding: 12px; border-radius: 17px; }
+          .tts-studio h3 { font-size: 16px; }
+          .tts-actions { grid-template-columns: 1fr; }
+          .tts-slider { gap: 6px; }
+          .tts-slider button { width: 38px; }
         }
       </style>
 
       <section class="tts-card">
         <h3>① အသံထုတ်မည့် စာသား</h3>
 
-        <p id="ttsCount" class="tts-muted">
+        <p id="ttsCount" class="tts-muted tts-counter" aria-live="polite">
           0 / 5000
         </p>
 
@@ -128,22 +202,23 @@ export function mountTtsStudio({ container }) {
         <h3>② အသံ Engine</h3>
 
         <div class="tts-row">
-          <button type="button" id="ttsGemini">
-            Gemini
+          <button type="button" id="ttsGemini" disabled aria-disabled="true" title="Backend integration is not available yet">
+            Gemini · မရနိုင်သေး
           </button>
 
-          <button type="button" id="ttsEdge"
-            style="background:#8B5CF6">
+          <button type="button" id="ttsEdge" class="tts-engine-active" aria-pressed="true">
             Edge
           </button>
         </div>
+        <p class="tts-muted" id="ttsEngineStatus" role="status" aria-live="polite">Edge ကို ရွေးထားပါတယ်။ Gemini မချိတ်ဆက်ရသေးပါ။</p>
 
         <div class="tts-field">
           <label for="ttsVoice">
             မြန်မာအသံ ရွေးချယ်ရန်
           </label>
 
-          <select id="ttsVoice">
+          <div class="tts-select-wrap">
+            <select id="ttsVoice">
             <option value="my-MM-ThihaNeural">
               ကိုသီဟ (ကျား)
             </option>
@@ -151,13 +226,16 @@ export function mountTtsStudio({ container }) {
             <option value="my-MM-NilarNeural">
               မနီလာ (မ)
             </option>
-          </select>
+            </select>
+          </div>
+          <button type="button" id="ttsVoicePreview" class="tts-preview">
+            🔊 နမူနာ နားထောင်မည်
+          </button>
+          <p id="ttsVoicePreviewStatus" class="tts-muted" role="status" aria-live="polite" hidden></p>
         </div>
 
         <div class="tts-field">
-          <label for="ttsSpeed">
-            အမြန်နှုန်း:
-            <output id="ttsSpeedValue">+10%</output>
+          <label for="ttsSpeed">အမြန်နှုန်း <output id="ttsSpeedValue">+10%</output>
           </label>
 
           <div class="tts-slider">
@@ -173,9 +251,7 @@ export function mountTtsStudio({ container }) {
         </div>
 
         <div class="tts-field">
-          <label for="ttsPitch">
-            အသံမြင့်နှုန်း:
-            <output id="ttsPitchValue">+3 Hz</output>
+          <label for="ttsPitch">အသံမြင့်နှုန်း <output id="ttsPitchValue">+3 Hz</output>
           </label>
 
           <div class="tts-slider">
@@ -188,6 +264,10 @@ export function mountTtsStudio({ container }) {
             <button type="button" id="ttsPitchPlus">+</button>
           </div>
         </div>
+        <button type="button" id="ttsAdjustedPreview" class="tts-preview">
+          🔊 ချိန်ညှိထားသော အသံနမူနာ နားထောင်မည်
+        </button>
+        <p id="ttsAdjustedPreviewStatus" class="tts-muted" role="status" aria-live="polite" hidden></p>
       </section>
 
       <button type="button"
@@ -205,19 +285,20 @@ export function mountTtsStudio({ container }) {
         class="tts-card tts-result"
         hidden>
 
-        <h3>🎧 အသံဖိုင်</h3>
+        <h3>🎉 အသံ အောင်မြင်ပြီးပါပြီ</h3>
 
         <audio id="ttsAudio" controls></audio>
 
-        <div class="tts-row">
+        <div class="tts-actions">
           <button type="button" id="ttsWav">
-            📥 WAV ဒေါင်းလုဒ် (မရနိုင်သေး)
+            📥 WAV ဒေါင်းလုဒ်
           </button>
 
           <button type="button" id="ttsTelegram">
-            📱 Telegram သို့ ပို့မည် (မရနိုင်သေး)
+            📱 Telegram သို့ ပို့မည်
           </button>
         </div>
+        <p class="tts-muted">WAV download နှင့် Telegram ပို့ခြင်းကို backend မချိတ်ဆက်ရသေးပါ။</p>
       </section>
     </div>
   `;
@@ -242,8 +323,9 @@ export function mountTtsStudio({ container }) {
 
   $("ttsSample").onclick = () => {
     text.value =
-      "မင်္ဂလာပါ။ VoiceX AI မှ ကြိုဆိုပါတယ်။ " +
-      "မြန်မာဘာသာဖြင့် အသံထုတ်လုပ်မှုကို စမ်းသပ်နေပါတယ်။";
+      "မင်္ဂလာပါ။ VoiceX AI မှ ကြိုဆိုပါတယ်။\n" +
+      "မြန်မာဘာသာဖြင့် အသံထုတ်လုပ်မှုကို\n" +
+      "စမ်းသပ်နေပါတယ်။";
     updateCount();
     result.hidden = true;
   };
@@ -254,6 +336,25 @@ export function mountTtsStudio({ container }) {
     result.hidden = true;
     status.textContent = "";
   };
+
+  $("ttsEdge").onclick = () => {
+    $("ttsEdge").classList.add("tts-engine-active");
+    $("ttsEdge").setAttribute("aria-pressed", "true");
+    $("ttsGemini").setAttribute("aria-pressed", "false");
+    $("ttsEngineStatus").textContent = "Edge ကို ရွေးထားပါတယ်။ Gemini မချိတ်ဆက်ရသေးပါ။";
+    status.textContent = "";
+  };
+
+  function unavailablePreview(id) {
+    const message = "အသံနမူနာ backend မချိတ်ဆက်ရသေးသောကြောင့် ဖွင့်၍မရနိုင်သေးပါ။";
+    const previewStatus = $(id);
+    previewStatus.textContent = message;
+    previewStatus.hidden = false;
+    previewStatus.scrollIntoView({ block: "nearest" });
+  }
+
+  $("ttsVoicePreview").onclick = () => unavailablePreview("ttsVoicePreviewStatus");
+  $("ttsAdjustedPreview").onclick = () => unavailablePreview("ttsAdjustedPreviewStatus");
 
   function setupSlider(name, unit) {
     const input = $("tts" + name);
@@ -282,27 +383,18 @@ export function mountTtsStudio({ container }) {
   setupSlider("Speed", "%");
   setupSlider("Pitch", " Hz");
 
-  $("ttsGemini").onclick = () => {
-    status.textContent =
-      "Gemini Engine ကို မချိတ်ဆက်ရသေးပါ။";
-  };
-
-  $("ttsEdge").onclick = () => {
-    status.textContent =
-      "Edge TTS ကို ရွေးထားပါတယ်။";
-  };
-
   $("ttsGenerate").onclick = () => {
     result.hidden = true;
 
     if (!text.value.trim()) {
       status.textContent =
         "အရင်ဆုံး စာသားထည့်ပါ။";
+      status.scrollIntoView({ block: "nearest" });
       return;
     }
 
     status.textContent =
       "Backend API မချိတ်ဆက်ရသေးသောကြောင့် အသံမထုတ်နိုင်သေးပါ။";
+    status.scrollIntoView({ block: "nearest" });
   };
-
 }

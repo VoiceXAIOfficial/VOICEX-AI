@@ -26,6 +26,8 @@ const show = (...names) => {
   sections.forEach((s) => ($(s).hidden = !names.includes(s)));
   const stitch = names.includes("vxHome") || names.includes("vxPlaceholder");
   document.body.classList.toggle("vx-stitch", stitch);
+  const tts = names.includes("vxPlaceholder") && $("vxPlaceholderTitle")?.textContent === "TTS Studio";
+  document.body.classList.toggle("vx-tts", tts);
   if ($("vxNavWrap")) $("vxNavWrap").hidden = !stitch;
   swipes();
 };
@@ -767,6 +769,7 @@ function openPlaceholder(route) {
     subEl.textContent = "မြန်မာစာသားမှ အသံဖိုင် အမြန်ဖန်တီးရန်";
     bodyEl.replaceChildren();
     show("vxPlaceholder");
+    $("vxPlaceholder").scrollTop = 0;
     window.scrollTo({ top: 0, behavior: "smooth" });
 
     void import("./tts-studio.js")
