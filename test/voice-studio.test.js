@@ -9,9 +9,39 @@ import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { authenticate } from "../src/auth.js";
-import { finalizeMp3, synthesizeCambStream } from "../src/camb-tts.js";
+import { finalizeMp3, getCambConfig, synthesizeCambStream } from "../src/camb-tts.js";
 import { UserError } from "../src/errors.js";
 import { createVoiceStudioService, isVoiceStudioOwner } from "../src/voice-studio.js";
+
+async function stopChild(child, timeoutMs = 5000) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      clearTimeout(giveUpTimer);
+      child.removeListener("exit", done);
+      child.removeListener("error", done);
+      resolve();
+    };
+    const killTimer = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) {
+        try { child.kill("SIGKILL"); } catch {}
+      }
+    }, Math.min(2000, Math.floor(timeoutMs / 2)));
+    const giveUpTimer = setTimeout(done, timeoutMs);
+    child.once("exit", done);
+    child.once("error", done);
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      done();
+    }
+    if (child.exitCode !== null || child.signalCode !== null) done();
+  });
+}
 
 const BOT_TOKEN = "123456:TEST_BOT_TOKEN_FOR_UNIT_TESTS";
 const OWNER_ID = 777001;
@@ -560,12 +590,105 @@ test("Voice Studio voices, uploaded samples, generated MP3s, minutes balances, a
       assert.equal(meAfter.usageHistory.length, savedHistoryLen);
       assert.equal(meAfter.usageHistory.some((h) => h.jobId === savedJobId && h.type === "usage"), true);
     } finally {
-      child.kill("SIGTERM");
-      await new Promise((r) => child.once("exit", r));
+      await stopChild(child);
     }
   } finally {
     if (prevBot === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
     else process.env.TELEGRAM_BOT_TOKEN = prevBot;
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("getCambConfig and /api/voice-studio/me distinguish missing, empty_or_whitespace, and configured CAMB_API_KEY without leaking secrets", async () => {
+  assert.equal(getCambConfig({}).ready, false);
+  assert.equal(getCambConfig({}).cambState, "missing");
+  assert.equal(getCambConfig({ CAMB_API_KEY: "" }).ready, false);
+  assert.equal(getCambConfig({ CAMB_API_KEY: "" }).cambState, "empty_or_whitespace");
+  assert.equal(getCambConfig({ CAMB_API_KEY: "   " }).ready, false);
+  assert.equal(getCambConfig({ CAMB_API_KEY: "   " }).cambState, "empty_or_whitespace");
+  assert.equal(getCambConfig({ CAMB_API_KEY: "mock_non_secret_probe_value" }).ready, true);
+  assert.equal(getCambConfig({ CAMB_API_KEY: "mock_non_secret_probe_value" }).cambState, "configured");
+
+  const secret = "MOCK_CAMB_KEY_MUST_NEVER_APPEAR_999";
+  await withTestServer({ CAMB_API_KEY: secret }, async () => new Response(makeFakeMp3(), { status: 200 }), async ({ baseUrl }) => {
+    const auth = "tma " + buildTelegramInitData(USER_ID, "User");
+    const res = await fetch(baseUrl + "/api/voice-studio/me", { headers: { Authorization: auth } });
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    const me = JSON.parse(text);
+    assert.equal(me.cambReady, true);
+    assert.equal(me.cambState, "configured");
+    assert.equal(text.includes(secret), false);
+  });
+
+  await withTestServer({ CAMB_API_KEY: "   " }, async () => new Response(makeFakeMp3(), { status: 200 }), async ({ baseUrl }) => {
+    const auth = "tma " + buildTelegramInitData(USER_ID, "User");
+    const me = await (await fetch(baseUrl + "/api/voice-studio/me", { headers: { Authorization: auth } })).json();
+    assert.equal(me.cambReady, false);
+    assert.equal(me.cambState, "empty_or_whitespace");
+  });
+});
+
+test("server.js startup readiness summary logs non-secret state and never leaks CAMB_API_KEY or owner IDs", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "vx-diag-log-"));
+  const root = new URL("../", import.meta.url).pathname;
+  const serverPath = path.join(root, "server.js");
+  const mockKey = "MOCK_SECRET_KEY_DO_NOT_LOG_12345678";
+  const mockOwner = "9988776655";
+
+  const portProbe = createServer();
+  await new Promise((r) => portProbe.listen(0, "127.0.0.1", r));
+  const port = portProbe.address().port;
+  await new Promise((r) => portProbe.close(r));
+
+  let stdout = "";
+  let stderr = "";
+  const child = spawn(process.execPath, [serverPath], {
+    cwd: root,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATA_DIR: dataDir,
+      TELEGRAM_BOT_TOKEN: BOT_TOKEN,
+      CAMB_API_KEY: mockKey,
+      VOICE_STUDIO_OWNER_IDS: mockOwner,
+      APP_URL: "",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (d) => { stdout += d.toString(); });
+  child.stderr.on("data", (d) => { stderr += d.toString(); });
+
+  try {
+    let healthy = false;
+    for (let i = 0; i < 40; i++) {
+      if (child.exitCode !== null || child.signalCode !== null) break;
+      try {
+        const hr = await fetch("http://127.0.0.1:" + port + "/health");
+        if (hr.ok) {
+          healthy = true;
+          break;
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(healthy, true);
+
+    const line = stdout.split("\n").find((l) => l.startsWith("Voice Studio readiness:"));
+    assert.ok(line, "expected startup readiness log line");
+    const parsed = JSON.parse(line.replace("Voice Studio readiness:", "").trim());
+    assert.equal(parsed.cambState, "configured");
+    assert.equal(parsed.ownerIdsConfigured, true);
+    assert.equal(parsed.model, "mars-8.1-pro");
+    assert.equal(parsed.format, "mp3");
+    assert.equal(parsed.maxChars, 500);
+    assert.equal(parsed.defaultMinutes, 0);
+
+    const combined = stdout + stderr;
+    assert.equal(combined.includes(mockKey), false);
+    assert.equal(combined.includes(mockOwner), false);
+  } finally {
+    await stopChild(child);
     await rm(dataDir, { recursive: true, force: true });
   }
 });
