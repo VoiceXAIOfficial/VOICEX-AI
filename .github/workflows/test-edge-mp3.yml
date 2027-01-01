@@ -16,18 +16,27 @@ jobs:
       - name: Install Edge TTS
         run: pip install edge-tts==7.4.3
 
-      - name: Generate MP3
+      - name: Generate Myanmar MP3s
         run: |
           python -m edge_tts \
-            --text Hello \
-            --voice en-US-AriaNeural \
-            --write-media test.mp3
+            --text "မင်္ဂလာပါ။ VoiceX AI မှ ကြိုဆိုပါတယ်။ မြန်မာဘာသာဖြင့် အသံထုတ်လုပ်မှုကို စမ်းသပ်နေပါတယ်။" \
+            --voice my-MM-NilarNeural \
+            --write-media nilar.mp3
 
-      - name: Check MP3
-        run: test -s test.mp3
+          python -m edge_tts \
+            --text "မင်္ဂလာပါ။ VoiceX AI မှ ကြိုဆိုပါတယ်။ မြန်မာဘာသာဖြင့် အသံထုတ်လုပ်မှုကို စမ်းသပ်နေပါတယ်။" \
+            --voice my-MM-ThihaNeural \
+            --write-media thiha.mp3
 
-      - name: Save MP3
+      - name: Check MP3s
+        run: |
+          test -s nilar.mp3
+          test -s thiha.mp3
+
+      - name: Save MP3s
         uses: actions/upload-artifact@v4
         with:
-          name: edge-tts-test
-          path: test.mp3
+          name: edge-tts-myanmar-test
+          path: |
+            nilar.mp3
+            thiha.mp3
