@@ -44,3 +44,19 @@ test("staging/dashboard-ui keeps Recap Maker dubbing flow, Back nav, and backend
   assert.match(serverJs, /dub\.wav/);
   assert.doesNotMatch(serverJs, /OWNER_TELEGRAM_ID/);
 });
+
+test("TTS loads only on its route and cannot block dashboard startup", () => {
+  const ttsJs = fs.readFileSync(new URL("../public/tts-studio.js", import.meta.url), "utf8");
+
+  assert.doesNotMatch(appJs, /import\s*\{\s*mountTtsStudio\s*\}\s*from/);
+  assert.match(appJs, /void import\("\.\/tts-studio\.js"\)[\s\S]*?\.catch\(\(error\) => \{[\s\S]*?TTS Studio initialization failed/);
+  assert.match(serverJs, /"\/tts-studio\.js":\s*\["tts-studio\.js",\s*"text\/javascript; charset=utf-8"\]/);
+  assert.match(ttsJs, /my-MM-ThihaNeural/);
+  assert.match(ttsJs, /my-MM-NilarNeural/);
+  assert.match(ttsJs, /maxlength="5000"/);
+  assert.match(ttsJs, /id="ttsWav"[\s\S]*?<\/button>/);
+  assert.match(ttsJs, /id="ttsTelegram"[\s\S]*?<\/button>/);
+  assert.match(ttsJs, /\$\("ttsWav"\)\.disabled = true/);
+  assert.match(ttsJs, /\$\("ttsTelegram"\)\.disabled = true/);
+  assert.doesNotMatch(ttsJs, /status\.textContent\s*=\s*["'`]🎉|အသံ အောင်မြင်/);
+});

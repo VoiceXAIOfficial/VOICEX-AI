@@ -205,17 +205,17 @@ export function mountTtsStudio({ container }) {
         class="tts-card tts-result"
         hidden>
 
-        <h3>🎉 အသံ အောင်မြင်ပြီးပါပြီ</h3>
+        <h3>🎧 အသံဖိုင်</h3>
 
         <audio id="ttsAudio" controls></audio>
 
         <div class="tts-row">
           <button type="button" id="ttsWav">
-            📥 WAV ဒေါင်းလုဒ်
+            📥 WAV ဒေါင်းလုဒ် (မရနိုင်သေး)
           </button>
 
           <button type="button" id="ttsTelegram">
-            📱 Telegram သို့ ပို့မည်
+            📱 Telegram သို့ ပို့မည် (မရနိုင်သေး)
           </button>
         </div>
       </section>
@@ -227,6 +227,8 @@ export function mountTtsStudio({ container }) {
   const text = $("ttsText");
   const result = $("ttsResult");
   const status = $("ttsStatus");
+  $("ttsWav").disabled = true;
+  $("ttsTelegram").disabled = true;
 
   function updateCount() {
     $("ttsCount").textContent =
@@ -300,17 +302,7 @@ export function mountTtsStudio({ container }) {
     }
 
     status.textContent =
-      "UI ပြင်ဆင်ပြီးပါပြီ။ " +
-      "Backend API ချိတ်ဆက်ပြီးမှ အသံထုတ်နိုင်ပါမယ်။";
+      "Backend API မချိတ်ဆက်ရသေးသောကြောင့် အသံမထုတ်နိုင်သေးပါ။";
   };
 
-  $("ttsWav").onclick = () => {
-    status.textContent =
-      "WAV Download ကို မချိတ်ဆက်ရသေးပါ။";
-  };
-
-  $("ttsTelegram").onclick = () => {
-    status.textContent =
-      "Telegram ပို့ခြင်းကို မချိတ်ဆက်ရသေးပါ။";
-  };
 }
