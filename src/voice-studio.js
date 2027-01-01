@@ -249,6 +249,7 @@ export function createVoiceStudioService({
       durationSec: j.durationSec || 0,
       estimatedMinutes: j.estimatedMinutes || 0,
       chargedMinutes: j.chargedMinutes || 0,
+      unlimitedMinutes: Boolean(j.unlimitedMinutes),
       audioUrl: done ? signStudioFile("output", j.id, j.outputFile) : null,
       downloadUrl: done ? `${signStudioFile("output", j.id, j.outputFile)}&download=1` : null,
       error: j.error || null,
@@ -355,14 +356,17 @@ export function createVoiceStudioService({
 
       await writeFile(outPath, mp3Buffer);
       const probed = await probeAudioDuration(outPath, execImpl);
-      const charged = computeChargedMinutes(probed, text);
+      const unlimitedMinutes = isVoiceStudioOwner(job.userId, env);
+      const charged = unlimitedMinutes ? 0 : computeChargedMinutes(probed, text);
 
       await runExclusive(async () => {
         const acct = ensureAccount(job.userId);
         // Prevent duplicate ledger deduction for the same job.
         const alreadyCharged = acct.history.some((h) => h.jobId === job.id && h.type === "usage");
         if (!alreadyCharged) {
-          acct.balanceMinutes = round2(Math.max(0, acct.balanceMinutes - charged));
+          if (!unlimitedMinutes) {
+            acct.balanceMinutes = round2(Math.max(0, acct.balanceMinutes - charged));
+          }
           acct.updatedAt = Date.now();
           acct.history.unshift({
             id: randomUUID(),
@@ -375,6 +379,7 @@ export function createVoiceStudioService({
             textLength: job.textLength,
             durationSec: round2(probed),
             minutes: charged,
+            unlimitedMinutes,
             createdAt: Date.now(),
           });
           acct.history = acct.history.slice(0, MAX_HISTORY_PER_USER);
@@ -384,6 +389,7 @@ export function createVoiceStudioService({
         job.outputFile = outFile;
         job.durationSec = round2(probed);
         job.chargedMinutes = charged;
+        job.unlimitedMinutes = unlimitedMinutes;
         job.error = null;
         job.completedAt = Date.now();
         await persistJobs();
@@ -639,6 +645,7 @@ export function createVoiceStudioService({
     }
 
     const estimated = estimateMinutesForText(text);
+    const unlimitedMinutes = isVoiceStudioOwner(user.id, env);
 
     const created = await runExclusive(async () => {
       // Idempotency check prevents duplicate generation & double charging on retries/double-taps.
@@ -658,7 +665,7 @@ export function createVoiceStudioService({
       if (duplicateInFlight) return { job: duplicateInFlight, deduplicated: true };
 
       const acct = ensureAccount(user.id);
-      if (acct.balanceMinutes < estimated) {
+      if (!unlimitedMinutes && acct.balanceMinutes < estimated) {
         throw new UserError(
           `Insufficient minutes balance (${acct.balanceMinutes} min available, ~${estimated} min needed).`,
           402,
@@ -682,6 +689,7 @@ export function createVoiceStudioService({
         durationSec: 0,
         estimatedMinutes: estimated,
         chargedMinutes: 0,
+        unlimitedMinutes,
         error: null,
         createdAt: Date.now(),
         completedAt: null,
@@ -711,6 +719,7 @@ export function createVoiceStudioService({
       const acct = await runExclusive(async () => ensureAccount(user.id));
       json(res, 200, {
         isOwner: isVoiceStudioOwner(user.id, env),
+        unlimitedMinutes: isVoiceStudioOwner(user.id, env),
         minutesBalance: acct.balanceMinutes,
         maxChars: cfg.maxChars,
         cambReady: cfg.ready,

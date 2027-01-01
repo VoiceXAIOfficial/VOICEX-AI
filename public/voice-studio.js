@@ -23,12 +23,16 @@ export function resetVoiceStudioHeaderPill() {
   }
 }
 
-function setHeaderMinutes(balance) {
+function setHeaderMinutes(balance, unlimited = false) {
   const btn = document.querySelector("#vxPlaceholder .vx-topbar-actions button");
   if (!btn) return;
   if (!lastHeaderBtn) {
     lastHeaderBtn = btn;
     savedHeaderText = btn.textContent || "Credit";
+  }
+  if (unlimited) {
+    btn.textContent = "Unlimited";
+    return;
   }
   const formatted = Number.isInteger(balance) ? String(balance) : Number(balance || 0).toFixed(2).replace(/\.?0+$/, "");
   btn.textContent = `${formatted} မိနစ်`;
@@ -46,6 +50,7 @@ export async function mountVoiceStudio({ container, tg, api }) {
 
   const state = {
     isOwner: false, // always overwritten by server /api/voice-studio/me
+    unlimitedMinutes: false,
     minutesBalance: 0,
     maxChars: 500,
     cambReady: false,
@@ -163,7 +168,8 @@ export async function mountVoiceStudio({ container, tg, api }) {
     outputCard.hidden = false;
     outputCard.replaceChildren();
     outputCard.append(make("strong", "vx-my-tight", "ထုတ်လုပ်မှု ရလဒ်"));
-    const statusLine = make("p", "vs-meta", `Status: ${job.status} · Charged: ${job.chargedMinutes || 0} မိနစ်`);
+    const chargeLabel = job.unlimitedMinutes ? "Unlimited" : `${job.chargedMinutes || 0} မိနစ်`;
+    const statusLine = make("p", "vs-meta", `Status: ${job.status} · Charged: ${chargeLabel}`);
     outputCard.append(statusLine);
 
     if (job.status === "failed" && job.error) {
@@ -193,7 +199,11 @@ export async function mountVoiceStudio({ container, tg, api }) {
     historyCard.hidden = false;
     historyCard.replaceChildren(make("strong", "vx-my-tight", "အသုံးပြုမှု မှတ်တမ်း"));
     for (const h of state.usageHistory.slice(0, 5)) {
-      const label = h.type === "grant" ? `+${h.minutes} မိနစ်` : h.status === "done" ? `-${h.minutes} မိနစ်` : "0 မိနစ် (Failed)";
+      const label = h.type === "grant"
+        ? `+${h.minutes} မိနစ်`
+        : h.status === "done"
+          ? h.unlimitedMinutes ? "Unlimited" : `-${h.minutes} မိနစ်`
+          : "0 မိနစ် (Failed)";
       const row = make("p", "vs-meta", `${h.voiceName || h.reason || "Voice Studio"} · ${label}`);
       historyCard.append(row);
     }
@@ -427,6 +437,7 @@ export async function mountVoiceStudio({ container, tg, api }) {
   async function refreshAccount() {
     const me = await api("voice-studio/me");
     state.isOwner = Boolean(me.isOwner);
+    state.unlimitedMinutes = Boolean(me.unlimitedMinutes);
     state.minutesBalance = Number(me.minutesBalance || 0);
     state.maxChars = Number(me.maxChars || 500);
     state.cambReady = Boolean(me.cambReady);
@@ -434,7 +445,7 @@ export async function mountVoiceStudio({ container, tg, api }) {
     state.maxSampleMb = Number(me.maxSampleMb || 25);
     state.usageHistory = Array.isArray(me.usageHistory) ? me.usageHistory : [];
     textarea.maxLength = state.maxChars;
-    setHeaderMinutes(state.minutesBalance);
+    setHeaderMinutes(state.minutesBalance, state.unlimitedMinutes);
     syncCounter();
     renderHistory();
   }

@@ -277,6 +277,73 @@ test("Telegram auth & fail-closed Owner authorization protect Voice Studio mutat
   });
 });
 
+test("Verified Owner has unlimited Voice Studio generation while normal users remain balance-limited", async () => {
+  let cambCalls = 0;
+  const mockFetch = async () => {
+    cambCalls += 1;
+    return new Response(makeTinyWav(1.2), { status: 200, headers: { "Content-Type": "audio/wav" } });
+  };
+
+  await withTestServer({}, mockFetch, async ({ baseUrl, studio }) => {
+    const ownerAuth = `tma ${buildTelegramInitData(OWNER_ID, "Owner")}`;
+    const userAuth = `tma ${buildTelegramInitData(USER_ID, "User")}`;
+    const forgedInit = new URLSearchParams(buildTelegramInitData(OWNER_ID, "Owner"));
+    forgedInit.set("hash", "0".repeat(64));
+    const forgedAuth = `tma ${forgedInit.toString()}`;
+
+    const createRes = await fetch(`${baseUrl}/api/voice-studio/voices`, {
+      method: "POST",
+      headers: { Authorization: ownerAuth, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Owner Persona", language: "my-mm", cambVoiceId: 147339, verified: true }),
+    });
+    assert.equal(createRes.status, 201);
+    const { voice } = await createRes.json();
+
+    const ownerMe = await (await fetch(`${baseUrl}/api/voice-studio/me`, { headers: { Authorization: ownerAuth } })).json();
+    assert.equal(ownerMe.isOwner, true);
+    assert.equal(ownerMe.unlimitedMinutes, true);
+    assert.equal(ownerMe.minutesBalance, 0);
+
+    const deniedUser = await fetch(`${baseUrl}/api/voice-studio/generate`, {
+      method: "POST",
+      headers: { Authorization: userAuth, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "မင်္ဂလာပါ", voiceId: voice.id, isOwner: true }),
+    });
+    assert.equal(deniedUser.status, 402);
+    assert.equal(cambCalls, 0);
+
+    const deniedForgedOwner = await fetch(`${baseUrl}/api/voice-studio/generate`, {
+      method: "POST",
+      headers: { Authorization: forgedAuth, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "မင်္ဂလာပါ", voiceId: voice.id, isOwner: true }),
+    });
+    assert.equal(deniedForgedOwner.status, 401);
+    assert.equal(cambCalls, 0);
+
+    const ownerGenerate = await fetch(`${baseUrl}/api/voice-studio/generate`, {
+      method: "POST",
+      headers: { Authorization: ownerAuth, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "မင်္ဂလာပါ", voiceId: voice.id }),
+    });
+    assert.equal(ownerGenerate.status, 202);
+    const { job: queuedJob } = await ownerGenerate.json();
+    await studio.waitForIdle();
+
+    const { job } = await (await fetch(`${baseUrl}/api/voice-studio/jobs/${queuedJob.id}`, {
+      headers: { Authorization: ownerAuth },
+    })).json();
+    assert.equal(job.status, "done");
+    assert.equal(job.chargedMinutes, 0);
+    assert.equal(job.unlimitedMinutes, true);
+    assert.equal(cambCalls, 1);
+
+    const ownerAfter = await (await fetch(`${baseUrl}/api/voice-studio/me`, { headers: { Authorization: ownerAuth } })).json();
+    assert.equal(ownerAfter.minutesBalance, 0);
+    assert.equal(ownerAfter.usageHistory.find((entry) => entry.jobId === job.id)?.minutes, 0);
+    assert.equal(ownerAfter.usageHistory.find((entry) => entry.jobId === job.id)?.unlimitedMinutes, true);
+  });
+});
+
 test("Owner Voice Library upload validation, rename, preview Range, and delete lifecycle", async () => {
   await withTestServer({}, async () => new Response(makeFakeMp3(), { status: 200 }), async ({ baseUrl }) => {
     const ownerAuth = `tma ${buildTelegramInitData(OWNER_ID, "Owner")}`;
