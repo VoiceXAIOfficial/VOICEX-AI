@@ -1,4 +1,3 @@
-import { mountTtsStudio } from "./tts-studio.js";
 import {
 
 
@@ -762,25 +761,26 @@ function openPlaceholder(route) {
     window.scrollTo({ top: 0, behavior: "smooth" });
     mountVoiceStudio({ container: bodyEl, tg, api });
     return;
-  }if (route === "tts") {
-  titleEl.textContent = "TTS Studio";
-  subEl.textContent = "မြန်မာစာသားမှ အသံဖိုင် အမြန်ဖန်တီးရန်";
+  }
+  if (route === "tts") {
+    titleEl.textContent = "TTS Studio";
+    subEl.textContent = "မြန်မာစာသားမှ အသံဖိုင် အမြန်ဖန်တီးရန်";
+    bodyEl.replaceChildren();
+    show("vxPlaceholder");
+    window.scrollTo({ top: 0, behavior: "smooth" });
 
-  bodyEl.replaceChildren();
-
-  show("vxPlaceholder");
-
-  window.scrollTo({
-    top: 0,
-    behavior: "smooth"
-  });
-
-  mountTtsStudio({
-    container: bodyEl
-  });
-
-  return;
-}
+    void import("./tts-studio.js")
+      .then(({ mountTtsStudio }) => {
+        if ($("vxPlaceholder").hidden || titleEl.textContent !== "TTS Studio") return;
+        mountTtsStudio({ container: bodyEl });
+      })
+      .catch((error) => {
+        console.error("TTS Studio initialization failed.", error);
+        if ($("vxPlaceholder").hidden || titleEl.textContent !== "TTS Studio") return;
+        bodyEl.replaceChildren(el("p", "vx-info-note", "TTS Studio could not be loaded. Please try again later."));
+      });
+    return;
+  }
 
   const copy = {
     voice: {

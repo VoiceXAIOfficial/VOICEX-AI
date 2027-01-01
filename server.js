@@ -210,6 +210,7 @@ const PAGES = {
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/subtitle-layout.js": ["subtitle-layout.js", "text/javascript; charset=utf-8"],
+  "/tts-studio.js": ["tts-studio.js", "text/javascript; charset=utf-8"],
   "/video-editor.js": ["video-editor.js", "text/javascript; charset=utf-8"],
   "/voice-studio.js": ["voice-studio.js", "text/javascript; charset=utf-8"],
   // The export's own font, so the preview has the same letter shapes and widths.
