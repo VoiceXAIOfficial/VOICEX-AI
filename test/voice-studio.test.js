@@ -178,6 +178,7 @@ async function withTestServer(envOverrides, fetchImpl, fn) {
     await fn({ baseUrl, studio, dataDir, env });
   } finally {
     await studio.waitForIdle();
+    server.closeAllConnections?.();
     await new Promise((r) => server.close(r));
     if (prevBot === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
     else process.env.TELEGRAM_BOT_TOKEN = prevBot;
@@ -464,6 +465,7 @@ test("Voice Studio voices, uploaded samples, generated MP3s, minutes balances, a
   let savedMp3Bytes;
   let savedBalance;
   let savedHistoryLen;
+  let userAuth;
 
   // Phase 1: Seed voice + uploaded sample + generated MP3 + minutes ledger + usage history
   const prevBot = process.env.TELEGRAM_BOT_TOKEN;
@@ -485,46 +487,50 @@ test("Voice Studio voices, uploaded samples, generated MP3s, minutes balances, a
       }
     });
     await new Promise((r) => s1.listen(0, "127.0.0.1", r));
-    const base1 = "http://127.0.0.1:" + s1.address().port;
+    try {
+      const base1 = "http://127.0.0.1:" + s1.address().port;
 
-    const ownerAuth = "tma " + buildTelegramInitData(OWNER_ID, "Owner");
-    const sampleBuf = makeFakeM4a(320);
+      const ownerAuth = "tma " + buildTelegramInitData(OWNER_ID, "Owner");
+      const sampleBuf = makeFakeM4a(320);
 
-    const upRes = await fetch(base1 + "/api/voice-studio/voices?name=Restart+Voice&filename=sample.m4a&consent=1&cambVoiceId=147339&verified=1", {
-      method: "POST",
-      headers: { Authorization: ownerAuth },
-      body: sampleBuf,
-    });
-    assert.equal(upRes.status, 201);
-    const { voice } = await upRes.json();
-    savedVoiceId = voice.id;
-    savedSampleBytes = sampleBuf;
+      const upRes = await fetch(base1 + "/api/voice-studio/voices?name=Restart+Voice&filename=sample.m4a&consent=1&cambVoiceId=147339&verified=1", {
+        method: "POST",
+        headers: { Authorization: ownerAuth },
+        body: sampleBuf,
+      });
+      assert.equal(upRes.status, 201);
+      const { voice } = await upRes.json();
+      savedVoiceId = voice.id;
+      savedSampleBytes = sampleBuf;
 
-    await studio1.grantMinutes(USER_ID, 3, "restart_test_grant");
-    const userAuth = "tma " + buildTelegramInitData(USER_ID, "User");
-    const genRes = await fetch(base1 + "/api/voice-studio/generate", {
-      method: "POST",
-      headers: { Authorization: userAuth, "Content-Type": "application/json", "Idempotency-Key": "restart-idem-1" },
-      body: JSON.stringify({ text: "မင်္ဂလာပါ။ restart စမ်းသပ်မှု။", voiceId: savedVoiceId }),
-    });
-    assert.equal(genRes.status, 202);
-    const { job: startedJob } = await genRes.json();
-    savedJobId = startedJob.id;
-    await studio1.waitForIdle();
+      await studio1.grantMinutes(USER_ID, 3, "restart_test_grant");
+      userAuth = "tma " + buildTelegramInitData(USER_ID, "User");
+      const genRes = await fetch(base1 + "/api/voice-studio/generate", {
+        method: "POST",
+        headers: { Authorization: userAuth, "Content-Type": "application/json", "Idempotency-Key": "restart-idem-1" },
+        body: JSON.stringify({ text: "မင်္ဂလာပါ။ restart စမ်းသပ်မှု။", voiceId: savedVoiceId }),
+      });
+      assert.equal(genRes.status, 202);
+      const { job: startedJob } = await genRes.json();
+      savedJobId = startedJob.id;
+      await studio1.waitForIdle();
 
-    const jobRes = await fetch(base1 + "/api/voice-studio/jobs/" + savedJobId, { headers: { Authorization: userAuth } });
-    const { job: doneJob } = await jobRes.json();
-    assert.equal(doneJob.status, "done");
-    savedMp3Bytes = Buffer.from(await (await fetch(base1 + doneJob.audioUrl)).arrayBuffer());
-    assert.ok(savedMp3Bytes.length > 500);
+      const jobRes = await fetch(base1 + "/api/voice-studio/jobs/" + savedJobId, { headers: { Authorization: userAuth } });
+      const { job: doneJob } = await jobRes.json();
+      assert.equal(doneJob.status, "done");
+      savedMp3Bytes = Buffer.from(await (await fetch(base1 + doneJob.audioUrl)).arrayBuffer());
+      assert.ok(savedMp3Bytes.length > 500);
 
-    const meBefore = await (await fetch(base1 + "/api/voice-studio/me", { headers: { Authorization: userAuth } })).json();
-    savedBalance = meBefore.minutesBalance;
-    savedHistoryLen = meBefore.usageHistory.length;
-    assert.ok(savedBalance < 3);
-    assert.ok(savedHistoryLen >= 2); // grant + usage
-
-    await new Promise((r) => s1.close(r));
+      const meBefore = await (await fetch(base1 + "/api/voice-studio/me", { headers: { Authorization: userAuth } })).json();
+      savedBalance = meBefore.minutesBalance;
+      savedHistoryLen = meBefore.usageHistory.length;
+      assert.ok(savedBalance < 3);
+      assert.ok(savedHistoryLen >= 2); // grant + usage
+    } finally {
+      await studio1.waitForIdle();
+      s1.closeAllConnections?.();
+      await new Promise((r) => s1.close(r));
+    }
 
     // Phase 2: Spawn real server.js (which runs load() on DATA_DIR) on a free port
     const portProbe = createServer();
