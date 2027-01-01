@@ -12,4 +12,5 @@ RUN apt-get update && \
 WORKDIR /app
 COPY . .
 ENV NODE_ENV=production
+ENV EDGE_TTS_BIN=/opt/edge-tts/bin/edge-tts
 CMD ["node", "server.js"]
