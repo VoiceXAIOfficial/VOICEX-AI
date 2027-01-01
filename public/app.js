@@ -1,4 +1,5 @@
-import {
+import { mountTtsStudio } from "./tts-studio.js";
+
   DEFAULTS,
   DEFAULT_STYLE,
   layout,
@@ -759,7 +760,26 @@ function openPlaceholder(route) {
     window.scrollTo({ top: 0, behavior: "smooth" });
     mountVoiceStudio({ container: bodyEl, tg, api });
     return;
-  }
+  }if (route === "tts") {
+  titleEl.textContent = "TTS Studio";
+  subEl.textContent = "မြန်မာစာသားမှ အသံဖိုင် အမြန်ဖန်တီးရန်";
+
+  bodyEl.replaceChildren();
+
+  show("vxPlaceholder");
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth"
+  });
+
+  mountTtsStudio({
+    container: bodyEl
+  });
+
+  return;
+}
+
   const copy = {
     voice: {
       title: "Voice Studio",
