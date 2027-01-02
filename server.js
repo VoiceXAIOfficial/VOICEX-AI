@@ -10,6 +10,7 @@ import { MAX_BLUR_REGIONS, normalizeBlurRegions } from "./public/video-editor.js
 import { authenticate, checkFile, signFile } from "./src/auth.js";
 import { UserError } from "./src/errors.js";
 import { convertMp3ToWav, synthesizeEdgeTts } from "./src/edge-tts.js";
+import { synthesizeGeminiTts } from "./src/gemini-tts.js";
 import { processVideo } from "./src/pipeline.js";
 import { VOICES } from "./src/speak.js";
 import { LANGUAGES } from "./src/transcribe.js";
@@ -279,6 +280,7 @@ async function route(req, res) {
 const voiceStudio = createVoiceStudioService({ dataDir: DATA, sendFile, json });
 const edgeTts = createEdgeTtsService({
   generate: synthesizeEdgeTts,
+  geminiGenerate: synthesizeGeminiTts,
   convertToWav: convertMp3ToWav,
   sendAudioToTelegram: sendAudio,
   previewCacheTtlMs: 15 * 60_000,

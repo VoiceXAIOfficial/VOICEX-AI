@@ -66,9 +66,14 @@ test("TTS loads only on its route and cannot block dashboard startup", () => {
   assert.match(ttsJs, /generateButton\.disabled = value/);
   assert.match(ttsJs, /id="ttsVoicePreview"[\s\S]*?နမူနာ နားထောင်မည်/);
   assert.match(ttsJs, /id="ttsAdjustedPreview"[\s\S]*?ချိန်ညှိထားသော အသံနမူနာ နားထောင်မည်/);
-  assert.match(ttsJs, /id="ttsGemini" disabled/);
+  assert.match(ttsJs, /id="ttsGemini" aria-pressed="false"/);
   assert.match(ttsJs, /id="ttsEdge" class="tts-engine-active" aria-pressed="true"/);
-  assert.match(ttsJs, /aria-disabled="true"/);
+  for (const voice of ["Charon", "Fenrir", "Algenib", "Zephyr", "Aoede", "Sulafat"]) {
+    assert.match(ttsJs, new RegExp(`value="${voice}"`));
+  }
+  for (const unapproved of ["Kore", "Puck", "Achernar", "Algieba"]) {
+    assert.doesNotMatch(ttsJs, new RegExp(`value="${unapproved}"`));
+  }
   assert.match(ttsJs, /\$\("ttsWav"\)\.disabled = true/);
   assert.match(ttsJs, /\$\("ttsTelegram"\)\.disabled = true/);
   assert.match(serverJs, /edgeTts\.handleFileRoute/);

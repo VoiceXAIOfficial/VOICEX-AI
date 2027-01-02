@@ -204,15 +204,15 @@ export function mountTtsStudio({ container }) {
         <h3>② အသံ Engine</h3>
 
         <div class="tts-row">
-          <button type="button" id="ttsGemini" disabled aria-disabled="true" title="Backend integration is not available yet">
-            Gemini · မရနိုင်သေး
+          <button type="button" id="ttsGemini" aria-pressed="false">
+            Gemini
           </button>
 
           <button type="button" id="ttsEdge" class="tts-engine-active" aria-pressed="true">
             Edge
           </button>
         </div>
-        <p class="tts-muted" id="ttsEngineStatus" role="status" aria-live="polite">Edge ကို ရွေးထားပါတယ်။ Gemini မချိတ်ဆက်ရသေးပါ။</p>
+        <p class="tts-muted" id="ttsEngineStatus" role="status" aria-live="polite">Edge ကို ရွေးထားပါတယ်။ Gemini 3.8 Flash TTS ကိုလည်း ရွေးချယ်နိုင်ပါပြီ။</p>
 
         <div class="tts-field">
           <label for="ttsVoice">
@@ -221,13 +221,18 @@ export function mountTtsStudio({ container }) {
 
           <div class="tts-select-wrap">
             <select id="ttsVoice">
-            <option value="my-MM-ThihaNeural">
-              ကိုသီဟ (ကျား)
-            </option>
-
-            <option value="my-MM-NilarNeural">
-              မနီလာ (မ)
-            </option>
+              <optgroup label="Male Voices">
+                <option value="my-MM-ThihaNeural">ကိုသီဟ (Edge)</option>
+                <option value="Charon">Charon (Gemini)</option>
+                <option value="Fenrir">Fenrir (Gemini)</option>
+                <option value="Algenib">Algenib (Gemini)</option>
+              </optgroup>
+              <optgroup label="Female Voices">
+                <option value="my-MM-NilarNeural">မနီလာ (Edge)</option>
+                <option value="Zephyr">Zephyr (Gemini)</option>
+                <option value="Aoede">Aoede (Gemini)</option>
+                <option value="Sulafat">Sulafat (Gemini)</option>
+              </optgroup>
             </select>
           </div>
           <button type="button" id="ttsVoicePreview" class="tts-preview">
@@ -496,7 +501,7 @@ export function mountTtsStudio({ container }) {
   }
 
   const generationControls = [
-    text, $("ttsSample"), $("ttsClear"), $("ttsVoice"),
+    text, $("ttsSample"), $("ttsClear"), $("ttsGemini"), $("ttsEdge"), $("ttsVoice"),
     $("ttsSpeedMinus"), $("ttsSpeed"), $("ttsSpeedPlus"),
     $("ttsPitchMinus"), $("ttsPitch"), $("ttsPitchPlus"),
     defaultPreviewButton, adjustedPreviewButton,
@@ -642,20 +647,47 @@ export function mountTtsStudio({ container }) {
     clearPreviousGeneration();
   };
 
+  const GEMINI_VOICES = new Set(["Charon", "Fenrir", "Algenib", "Zephyr", "Aoede", "Sulafat"]);
+
+  function syncEngineUi(voice) {
+    const isGemini = GEMINI_VOICES.has(voice);
+    $("ttsGemini").classList.toggle("tts-engine-active", isGemini);
+    $("ttsGemini").setAttribute("aria-pressed", String(isGemini));
+    $("ttsEdge").classList.toggle("tts-engine-active", !isGemini);
+    $("ttsEdge").setAttribute("aria-pressed", String(!isGemini));
+    $("ttsEngineStatus").textContent = isGemini
+      ? "Gemini 3.8 Flash TTS ကို ရွေးထားပါတယ်။ (အမြန်နှုန်း/အသံမြင့်နှုန်းကို FFmpeg ဖြင့် ချိန်ညှိပေးပါမည်)"
+      : "Edge ကို ရွေးထားပါတယ်။";
+  }
+
   $("ttsEdge").onclick = () => {
-    $("ttsEdge").classList.add("tts-engine-active");
-    $("ttsEdge").setAttribute("aria-pressed", "true");
-    $("ttsGemini").setAttribute("aria-pressed", "false");
-    $("ttsEngineStatus").textContent = "Edge ကို ရွေးထားပါတယ်။ Gemini မချိတ်ဆက်ရသေးပါ။";
+    if (GEMINI_VOICES.has($("ttsVoice").value)) {
+      $("ttsVoice").value = "my-MM-ThihaNeural";
+      clearPreviousGeneration();
+      handlePreviewSettingsChange("all");
+    }
+    syncEngineUi($("ttsVoice").value);
+    status.textContent = "";
+  };
+
+  $("ttsGemini").onclick = () => {
+    if (!GEMINI_VOICES.has($("ttsVoice").value)) {
+      $("ttsVoice").value = "Charon";
+      clearPreviousGeneration();
+      handlePreviewSettingsChange("all");
+    }
+    syncEngineUi($("ttsVoice").value);
     status.textContent = "";
   };
 
   defaultPreviewButton.onclick = () => { void playPreview("default"); };
   adjustedPreviewButton.onclick = () => { void playPreview("adjusted"); };
   $("ttsVoice").addEventListener("change", () => {
+    syncEngineUi($("ttsVoice").value);
     clearPreviousGeneration();
     handlePreviewSettingsChange("all");
   });
+  syncEngineUi($("ttsVoice").value);
 
   function setupSlider(name, unit) {
     const input = $("tts" + name);

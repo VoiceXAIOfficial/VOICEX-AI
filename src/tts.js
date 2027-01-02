@@ -6,7 +6,12 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { checkTtsFile, signTtsFile } from "./auth.js";
 import { UserError } from "./errors.js";
-import { convertMp3ToWav, validateEdgeTtsPreviewRequest, validateEdgeTtsRequest } from "./edge-tts.js";
+import {
+  PREVIEW_SAMPLE_TEXT,
+  convertMp3ToWav,
+  validateEdgeTtsRequest,
+} from "./edge-tts.js";
+import { APPROVED_GEMINI_VOICES } from "./gemini-tts.js";
 import { sendAudio } from "./telegram.js";
 
 const MAX_BODY_BYTES = 24 * 1024;
@@ -21,10 +26,80 @@ const DEFAULT_MAX_RESULTS_PER_USER = 5;
 const DEFAULT_MAX_TOTAL_RESULT_BYTES = 200 * 1024 * 1024;
 const DEFAULT_WAV_LINK_TTL_SEC = 120;
 const RESULT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const VOICE_SHORT = {
-  "my-MM-ThihaNeural": "thiha",
-  "my-MM-NilarNeural": "nilar",
+const MAX_TEXT_LENGTH = 5000;
+const MIN_SPEED = -50;
+const MAX_SPEED = 50;
+const MIN_PITCH = -20;
+const MAX_PITCH = 20;
+
+export const TTS_VOICES = {
+  "my-MM-ThihaNeural": { provider: "edge", gender: "male", short: "thiha", title: "VoiceX AI · Thiha" },
+  "my-MM-NilarNeural": { provider: "edge", gender: "female", short: "nilar", title: "VoiceX AI · Nilar" },
+  Charon: { provider: "gemini", gender: "male", short: "charon", title: "VoiceX AI · Charon" },
+  Fenrir: { provider: "gemini", gender: "male", short: "fenrir", title: "VoiceX AI · Fenrir" },
+  Algenib: { provider: "gemini", gender: "male", short: "algenib", title: "VoiceX AI · Algenib" },
+  Zephyr: { provider: "gemini", gender: "female", short: "zephyr", title: "VoiceX AI · Zephyr" },
+  Aoede: { provider: "gemini", gender: "female", short: "aoede", title: "VoiceX AI · Aoede" },
+  Sulafat: { provider: "gemini", gender: "female", short: "sulafat", title: "VoiceX AI · Sulafat" },
 };
+
+const VOICE_SHORT = Object.fromEntries(Object.entries(TTS_VOICES).map(([id, meta]) => [id, meta.short]));
+
+export function getVoiceProvider(voice) {
+  return TTS_VOICES[voice]?.provider || null;
+}
+
+export function validateTtsRequest(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new UserError("Invalid TTS request.", 400);
+  }
+  if (typeof input.text !== "string" || !input.text.trim()) {
+    throw new UserError("စာသားထည့်ပေးပါ။", 400);
+  }
+  if (Array.from(input.text).length > MAX_TEXT_LENGTH) {
+    throw new UserError("စာသားအရှည်ကန့်သတ်ချက် ကျော်နေပါတယ်။", 400);
+  }
+  const meta = Object.hasOwn(TTS_VOICES, input.voice) ? TTS_VOICES[input.voice] : null;
+  if (!meta) {
+    throw new UserError("ရွေးချယ်ထားသော အသံ မမှန်ပါ။", 400);
+  }
+  if (meta.provider === "edge") {
+    const validated = validateEdgeTtsRequest(input);
+    return { ...validated, provider: "edge" };
+  }
+  if (!Number.isInteger(input.speed) || input.speed < MIN_SPEED || input.speed > MAX_SPEED || input.speed % 5 !== 0) {
+    throw new UserError("အမြန်နှုန်းကို -50 မှ +50 အတွင်း 5% အဆင့်ဖြင့် ရွေးပါ။", 400);
+  }
+  if (!Number.isInteger(input.pitch) || input.pitch < MIN_PITCH || input.pitch > MAX_PITCH) {
+    throw new UserError("အသံမြင့်နှုန်းကို -20 မှ +20 Hz အတွင်း ရွေးပါ။", 400);
+  }
+  return {
+    text: input.text.trim(),
+    voice: input.voice,
+    speed: input.speed,
+    pitch: input.pitch,
+    provider: APPROVED_GEMINI_VOICES.has(input.voice) ? "gemini" : "edge",
+  };
+}
+
+export function validateTtsPreviewRequest(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new UserError("Invalid TTS preview request.", 400);
+  }
+  const mode = input.mode;
+  if (mode !== "default" && mode !== "adjusted") {
+    throw new UserError("Invalid preview mode.", 400);
+  }
+  const speed = mode === "default" ? 0 : input.speed;
+  const pitch = mode === "default" ? 0 : input.pitch;
+  const validated = validateTtsRequest({
+    text: PREVIEW_SAMPLE_TEXT,
+    voice: input.voice,
+    speed,
+    pitch,
+  });
+  return { ...validated, mode };
+}
 
 async function readJson(req) {
   const declaredLength = Number(req.headers["content-length"]);
@@ -62,6 +137,7 @@ function sendMp3(res, audio, extraHeaders = {}) {
 
 export function createEdgeTtsService({
   generate,
+  geminiGenerate,
   json,
   convertToWav = convertMp3ToWav,
   sendAudioToTelegram = sendAudio,
@@ -232,9 +308,12 @@ export function createEdgeTtsService({
     activeByUser.add(userId);
     active++;
     try {
-      const audio = await generate(request.text, request.voice, request.speed, request.pitch);
+      const synthesize = request.provider === "gemini" && typeof geminiGenerate === "function"
+        ? geminiGenerate
+        : generate;
+      const audio = await synthesize(request.text, request.voice, request.speed, request.pitch);
       if (!Buffer.isBuffer(audio) || audio.length === 0) {
-        throw new UserError("Edge TTS returned an empty audio file.", 502);
+        throw new UserError("TTS returned an empty audio file.", 502);
       }
       if (cacheKey) setCachedPreview(cacheKey, audio, now());
       return audio;
@@ -289,7 +368,7 @@ export function createEdgeTtsService({
   async function handleApiRoute(req, res, url, user) {
     if (url.pathname === "/api/tts/generate") {
       if (req.method !== "POST") throw new UserError("Method not allowed", 405);
-      const request = validateEdgeTtsRequest(await readJson(req));
+      const request = validateTtsRequest(await readJson(req));
       const userId = user?.id;
       if (!Number.isSafeInteger(userId)) throw new UserError("Telegram sign-in is required.", 401);
 
@@ -307,7 +386,7 @@ export function createEdgeTtsService({
 
     if (url.pathname === "/api/tts/preview") {
       if (req.method !== "POST") throw new UserError("Method not allowed", 405);
-      const request = validateEdgeTtsPreviewRequest(await readJson(req));
+      const request = validateTtsPreviewRequest(await readJson(req));
       const userId = user?.id;
       if (!Number.isSafeInteger(userId)) throw new UserError("Telegram sign-in is required.", 401);
 
@@ -360,7 +439,7 @@ export function createEdgeTtsService({
         try {
           // Always send to the authenticated owner's chat ID, never trusting client input.
           const sent = await sendAudioToTelegram(entry.userId, entry.mp3Path, `${entry.filenameBase}.mp3`, {
-            title: entry.voice === "my-MM-NilarNeural" ? "VoiceX AI · Nilar" : "VoiceX AI · Thiha",
+            title: TTS_VOICES[entry.voice]?.title || "VoiceX AI · TTS",
             performer: "VoiceX AI",
             caption: "VoiceX AI · မြန်မာ TTS",
           });
