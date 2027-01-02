@@ -49,8 +49,21 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-async function listTemp(prefix) {
-  return (await readdir(os.tmpdir())).filter((name) => name.startsWith(prefix)).sort();
+async function listTemp(prefix, dir = os.tmpdir()) {
+  return (await readdir(dir)).filter((name) => name.startsWith(prefix)).sort();
+}
+
+async function withIsolatedTmpdir(run) {
+  const priorTmpdir = process.env.TMPDIR;
+  const isolatedRoot = await mkdtemp(path.join(os.tmpdir(), "voicex-tts-iso-"));
+  process.env.TMPDIR = isolatedRoot;
+  try {
+    await run(isolatedRoot);
+  } finally {
+    if (priorTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = priorTmpdir;
+    await rm(isolatedRoot, { recursive: true, force: true });
+  }
 }
 
 async function withTtsServer(options = {}, run) {
@@ -277,99 +290,100 @@ test("preview failures return errors and repeated preview requests respect rate 
 });
 
 test("WAV conversion produces real valid PCM WAV, uses audio/wav MIME, enforces auth and cleans up temp files", async () => {
-  const beforeWavDirs = await listTemp("voicex-wav-");
-  const beforeResultDirs = await listTemp("voicex-tts-results-");
+  await withIsolatedTmpdir(async (tmpRoot) => {
+    await withTtsServer({}, async (baseUrl) => {
+      const genRes = await generateAudio(baseUrl, USER_A);
+      assert.equal(genRes.status, 200);
+      const resultId = genRes.headers.get("x-tts-result-id");
+      assert.match(resultId, /^[0-9a-f-]{36}$/i);
+      assert.deepEqual(Buffer.from(await genRes.arrayBuffer()), fixture);
+      assert.equal((await listTemp("voicex-tts-results-", tmpRoot)).length, 1);
 
-  await withTtsServer({}, async (baseUrl) => {
-    const genRes = await generateAudio(baseUrl, USER_A);
-    assert.equal(genRes.status, 200);
-    const resultId = genRes.headers.get("x-tts-result-id");
-    assert.match(resultId, /^[0-9a-f-]{36}$/i);
-    assert.deepEqual(Buffer.from(await genRes.arrayBuffer()), fixture);
+      // 9. Direct authenticated WAV endpoint rejects unauthenticated and cross-user access
+      assert.equal((await fetch(`${baseUrl}/api/tts/results/${resultId}/wav`)).status, 401);
+      assert.equal((await fetch(`${baseUrl}/api/tts/results/${resultId}/wav`, {
+        headers: { Authorization: `tma ${initData(USER_B)}` },
+      })).status, 404);
+      assert.equal((await fetch(`${baseUrl}/api/tts/results/${resultId}/wav-link`, {
+        method: "POST",
+        headers: { Authorization: `tma ${initData(USER_B)}` },
+      })).status, 404);
 
-    // 9. Direct authenticated WAV endpoint rejects unauthenticated and cross-user access
-    assert.equal((await fetch(`${baseUrl}/api/tts/results/${resultId}/wav`)).status, 401);
-    assert.equal((await fetch(`${baseUrl}/api/tts/results/${resultId}/wav`, {
-      headers: { Authorization: `tma ${initData(USER_B)}` },
-    })).status, 404);
-    assert.equal((await fetch(`${baseUrl}/api/tts/results/${resultId}/wav-link`, {
-      method: "POST",
-      headers: { Authorization: `tma ${initData(USER_B)}` },
-    })).status, 404);
+      // 7 & 8. Direct WAV download returns valid RIFF/WAVE bytes with correct MIME and .wav filename
+      const wavRes = await fetch(`${baseUrl}/api/tts/results/${resultId}/wav`, {
+        headers: { Authorization: `tma ${initData(USER_A)}` },
+      });
+      assert.equal(wavRes.status, 200);
+      assert.equal(wavRes.headers.get("content-type"), "audio/wav");
+      assert.equal(wavRes.headers.get("cache-control"), "no-store");
+      assert.equal(wavRes.headers.get("x-content-type-options"), "nosniff");
+      assert.match(wavRes.headers.get("content-disposition"), /^attachment; filename="voicex-tts-thiha-[0-9a-f]{8}\.wav"$/i);
+      const wavBytes = Buffer.from(await wavRes.arrayBuffer());
+      assert.ok(wavBytes.length > 44);
+      assert.equal(isWavHeader(wavBytes), true);
+      assert.notDeepEqual(wavBytes.subarray(0, 3), Buffer.from("ID3"));
 
-    // 7 & 8. Direct WAV download returns valid RIFF/WAVE bytes with correct MIME and .wav filename
-    const wavRes = await fetch(`${baseUrl}/api/tts/results/${resultId}/wav`, {
-      headers: { Authorization: `tma ${initData(USER_A)}` },
+      // Verify FFmpeg itself decodes the returned WAV cleanly
+      const checkWav = path.join(fixtureDir, "verified.wav");
+      await writeFile(checkWav, wavBytes);
+      await execFileAsync("ffmpeg", ["-v", "error", "-i", checkWav, "-f", "null", "-"]);
+
+      // 9. Short-lived signed ticket works for iPhone Telegram WebView and rejects tampering
+      const linkRes = await fetch(`${baseUrl}/api/tts/results/${resultId}/wav-link`, {
+        method: "POST",
+        headers: { Authorization: `tma ${initData(USER_A)}` },
+      });
+      assert.equal(linkRes.status, 200);
+      const linkData = await linkRes.json();
+      assert.match(linkData.url, /^\/tts-files\/[0-9a-f-]{36}\/wav\?expires=\d+&sig=[0-9a-f]{64}$/i);
+      assert.match(linkData.filename, /\.wav$/);
+
+      const signedRes = await fetch(`${baseUrl}${linkData.url}`);
+      assert.equal(signedRes.status, 200);
+      assert.equal(signedRes.headers.get("content-type"), "audio/wav");
+      assert.equal(isWavHeader(Buffer.from(await signedRes.arrayBuffer())), true);
+
+      const tampered = linkData.url.replace(/sig=[0-9a-f]{4}/i, "sig=0000");
+      assert.equal((await fetch(`${baseUrl}${tampered}`)).status, 404);
+      assert.equal((await fetch(`${baseUrl}/tts-files/${resultId}/wav`)).status, 404);
+
+      // HEAD works cleanly and still cleans up temp dir
+      const headRes = await fetch(`${baseUrl}${linkData.url}`, { method: "HEAD" });
+      assert.equal(headRes.status, 200);
+      assert.equal(headRes.headers.get("content-type"), "audio/wav");
+
+      // 14. Temporary WAV files cleaned immediately after each request
+      assert.deepEqual(await listTemp("voicex-wav-", tmpRoot), []);
     });
-    assert.equal(wavRes.status, 200);
-    assert.equal(wavRes.headers.get("content-type"), "audio/wav");
-    assert.equal(wavRes.headers.get("cache-control"), "no-store");
-    assert.equal(wavRes.headers.get("x-content-type-options"), "nosniff");
-    assert.match(wavRes.headers.get("content-disposition"), /^attachment; filename="voicex-tts-thiha-[0-9a-f]{8}\.wav"$/i);
-    const wavBytes = Buffer.from(await wavRes.arrayBuffer());
-    assert.ok(wavBytes.length > 44);
-    assert.equal(isWavHeader(wavBytes), true);
-    assert.notDeepEqual(wavBytes.subarray(0, 3), Buffer.from("ID3"));
 
-    // Verify FFmpeg itself decodes the returned WAV cleanly
-    const checkWav = path.join(fixtureDir, "verified.wav");
-    await writeFile(checkWav, wavBytes);
-    await execFileAsync("ffmpeg", ["-v", "error", "-i", checkWav, "-f", "null", "-"]);
-
-    // 9. Short-lived signed ticket works for iPhone Telegram WebView and rejects tampering
-    const linkRes = await fetch(`${baseUrl}/api/tts/results/${resultId}/wav-link`, {
-      method: "POST",
-      headers: { Authorization: `tma ${initData(USER_A)}` },
-    });
-    assert.equal(linkRes.status, 200);
-    const linkData = await linkRes.json();
-    assert.match(linkData.url, /^\/tts-files\/[0-9a-f-]{36}\/wav\?expires=\d+&sig=[0-9a-f]{64}$/i);
-    assert.match(linkData.filename, /\.wav$/);
-
-    const signedRes = await fetch(`${baseUrl}${linkData.url}`);
-    assert.equal(signedRes.status, 200);
-    assert.equal(signedRes.headers.get("content-type"), "audio/wav");
-    assert.equal(isWavHeader(Buffer.from(await signedRes.arrayBuffer())), true);
-
-    const tampered = linkData.url.replace(/sig=[0-9a-f]{4}/i, "sig=0000");
-    assert.equal((await fetch(`${baseUrl}${tampered}`)).status, 404);
-    assert.equal((await fetch(`${baseUrl}/tts-files/${resultId}/wav`)).status, 404);
-
-    // HEAD works cleanly and still cleans up temp dir
-    const headRes = await fetch(`${baseUrl}${linkData.url}`, { method: "HEAD" });
-    assert.equal(headRes.status, 200);
-    assert.equal(headRes.headers.get("content-type"), "audio/wav");
-
-    // 14. Temporary WAV files cleaned immediately after each request
-    assert.deepEqual(await listTemp("voicex-wav-"), beforeWavDirs);
+    // 14. Temporary results dir cleaned on dispose
+    assert.deepEqual(await listTemp("voicex-tts-results-", tmpRoot), []);
   });
-
-  // 14. Temporary results dir cleaned on dispose
-  assert.deepEqual(await listTemp("voicex-tts-results-"), beforeResultDirs);
 });
 
 test("WAV converter cleans up temp files on invalid output and timeout", async () => {
-  const beforeWavDirs = await listTemp("voicex-wav-");
-  const badConverter = createMp3ToWavConverter({
-    ffmpegBin: "/mock/ffmpeg",
-    run: async (_cmd, args) => {
-      await writeFile(args.at(-1), Buffer.alloc(128, 0x41));
-    },
-  });
-  await assert.rejects(badConverter(fixtureMp3), { status: 502 });
-  assert.deepEqual(await listTemp("voicex-wav-"), beforeWavDirs);
+  await withIsolatedTmpdir(async (tmpRoot) => {
+    const badConverter = createMp3ToWavConverter({
+      ffmpegBin: "/mock/ffmpeg",
+      run: async (_cmd, args) => {
+        await writeFile(args.at(-1), Buffer.alloc(128, 0x41));
+      },
+    });
+    await assert.rejects(badConverter(fixtureMp3), { status: 502 });
+    assert.deepEqual(await listTemp("voicex-wav-", tmpRoot), []);
 
-  const timeoutConverter = createMp3ToWavConverter({
-    ffmpegBin: "/mock/ffmpeg",
-    run: async () => {
-      const err = new Error("timed out");
-      err.code = "ETIMEDOUT";
-      err.killed = true;
-      throw err;
-    },
+    const timeoutConverter = createMp3ToWavConverter({
+      ffmpegBin: "/mock/ffmpeg",
+      run: async () => {
+        const err = new Error("timed out");
+        err.code = "ETIMEDOUT";
+        err.killed = true;
+        throw err;
+      },
+    });
+    await assert.rejects(timeoutConverter(fixtureMp3), { status: 504 });
+    assert.deepEqual(await listTemp("voicex-wav-", tmpRoot), []);
   });
-  await assert.rejects(timeoutConverter(fixtureMp3), { status: 504 });
-  assert.deepEqual(await listTemp("voicex-wav-"), beforeWavDirs);
 });
 
 test("expired TTS results are removed and cannot be accessed", async () => {
