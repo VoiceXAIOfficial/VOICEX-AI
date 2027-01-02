@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { checkTtsFile, signTtsFile } from "./auth.js";
 import { UserError } from "./errors.js";
 import { convertMp3ToWav, validateEdgeTtsPreviewRequest, validateEdgeTtsRequest } from "./edge-tts.js";
+import { sendAudio } from "./telegram.js";
 
 const MAX_BODY_BYTES = 24 * 1024;
 const WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -63,6 +64,7 @@ export function createEdgeTtsService({
   generate,
   json,
   convertToWav = convertMp3ToWav,
+  sendAudioToTelegram = sendAudio,
   maxPerDay = DEFAULT_PER_DAY,
   maxPreviewPerDay = DEFAULT_PREVIEW_PER_DAY,
   maxConcurrent = DEFAULT_MAX_CONCURRENT,
@@ -320,7 +322,7 @@ export function createEdgeTtsService({
       return true;
     }
 
-    const resultMatch = url.pathname.match(/^\/api\/tts\/results\/([0-9a-f-]{36})\/(wav|wav-link)$/i);
+    const resultMatch = url.pathname.match(/^\/api\/tts\/results\/([0-9a-f-]{36})\/(wav|wav-link|send)$/i);
     if (resultMatch) {
       const userId = user?.id;
       if (!Number.isSafeInteger(userId)) throw new UserError("Telegram sign-in is required.", 401);
@@ -341,6 +343,30 @@ export function createEdgeTtsService({
           filename: `${entry.filenameBase}.wav`,
           expiresAt: signed.expiresAt,
         });
+        return true;
+      }
+
+      if (action === "send") {
+        if (req.method !== "POST") throw new UserError("Method not allowed", 405);
+        if (entry.sendingToTelegram) {
+          throw new UserError("Sending to Telegram is already in progress.", 409);
+        }
+        if (entry.sentToTelegram) {
+          throw new UserError("This audio has already been sent to Telegram.", 409);
+        }
+        entry.sendingToTelegram = true;
+        try {
+          // Always send to the authenticated owner's chat ID, never trusting client input.
+          const sent = await sendAudioToTelegram(entry.userId, entry.mp3Path, `${entry.filenameBase}.mp3`, {
+            title: entry.voice === "my-MM-NilarNeural" ? "VoiceX AI · Nilar" : "VoiceX AI · Thiha",
+            performer: "VoiceX AI",
+            caption: "VoiceX AI · မြန်မာ TTS",
+          });
+          entry.sentToTelegram = true;
+          json(res, 200, { ok: true, messageId: sent?.messageId ?? null });
+        } finally {
+          entry.sendingToTelegram = false;
+        }
         return true;
       }
     }

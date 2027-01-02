@@ -13,7 +13,7 @@ import { convertMp3ToWav, synthesizeEdgeTts } from "./src/edge-tts.js";
 import { processVideo } from "./src/pipeline.js";
 import { VOICES } from "./src/speak.js";
 import { LANGUAGES } from "./src/transcribe.js";
-import { sendVideo, setMenuButton } from "./src/telegram.js";
+import { sendAudio, sendVideo, setMenuButton } from "./src/telegram.js";
 import { createVoiceStudioService } from "./src/voice-studio.js";
 import { createEdgeTtsService } from "./src/tts.js";
 
@@ -280,6 +280,7 @@ const voiceStudio = createVoiceStudioService({ dataDir: DATA, sendFile, json });
 const edgeTts = createEdgeTtsService({
   generate: synthesizeEdgeTts,
   convertToWav: convertMp3ToWav,
+  sendAudioToTelegram: sendAudio,
   previewCacheTtlMs: 15 * 60_000,
   json,
 });

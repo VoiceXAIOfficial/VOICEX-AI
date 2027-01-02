@@ -324,6 +324,8 @@ export function mountTtsStudio({ container }) {
   let currentResultId = null;
   let generating = false;
   let wavDownloading = false;
+  let telegramSending = false;
+  let telegramSent = false;
   let disposed = false;
   let generationController = null;
   let previewController = null;
@@ -386,17 +388,29 @@ export function mountTtsStudio({ container }) {
     wavButton.textContent = wavDownloading ? "⏳ WAV ပြောင်းနေသည်..." : "📥 WAV ဒေါင်းလုဒ်";
   }
 
+  function updateTelegramButton() {
+    telegramButton.disabled = generating || telegramSending || telegramSent || !currentResultId;
+    telegramButton.setAttribute("aria-busy", String(telegramSending));
+    telegramButton.textContent = telegramSending
+      ? "⏳ Telegram သို့ ပို့နေသည်..."
+      : telegramSent
+        ? "✅ Telegram သို့ ပို့ပြီးပါပြီ"
+        : "📱 Telegram သို့ ပို့မည်";
+  }
+
   function clearAudio() {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     audioUrl = null;
     currentResultId = null;
     wavDownloading = false;
+    telegramSending = false;
+    telegramSent = false;
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
     result.hidden = true;
     updateWavButton();
-    telegramButton.disabled = true;
+    updateTelegramButton();
     setActionStatus("");
   }
 
@@ -496,6 +510,7 @@ export function mountTtsStudio({ container }) {
     generationControls.forEach((control) => { control.disabled = value; });
     updatePreviewButtons();
     updateWavButton();
+    updateTelegramButton();
   }
 
   function clearPreviousGeneration() {
@@ -717,6 +732,7 @@ export function mountTtsStudio({ container }) {
       audio.load();
       result.hidden = false;
       updateWavButton();
+      updateTelegramButton();
       setStatus("အသံဖိုင် အောင်မြင်စွာ ဖန်တီးပြီးပါပြီ။");
     } catch (error) {
       if (disposed) return;
@@ -811,6 +827,63 @@ export function mountTtsStudio({ container }) {
     } finally {
       wavDownloading = false;
       if (!disposed) updateWavButton();
+    }
+  };
+
+  telegramButton.onclick = () => {
+    if (generating || telegramSending || telegramSent || !currentResultId) return;
+    const resultId = currentResultId;
+    telegramSending = true;
+    updateTelegramButton();
+    setActionStatus("Telegram chat သို့ ပို့နေပါတယ်။ ခဏစောင့်ပေးပါ။");
+
+    const doSend = async () => {
+      try {
+        if (disposed || currentResultId !== resultId) return;
+        const response = await fetch(`/api/tts/results/${resultId}/send`, {
+          method: "POST",
+          headers: authHeaders(),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          if (response.status === 409 && /already been sent/i.test(body.error || "")) {
+            telegramSent = true;
+            setActionStatus("ဒီအသံဖိုင်ကို Telegram သို့ ပို့ပြီးသားဖြစ်ပါတယ်။");
+            return;
+          }
+          throw new Error(body.error || "Telegram သို့ ပို့၍မရပါ။ နောက်တစ်ကြိမ် ကြိုးစားပါ။");
+        }
+        if (!body.ok) {
+          throw new Error("Telegram မှ အတည်ပြုချက် မရရှိပါ။ နောက်တစ်ကြိမ် ကြိုးစားပါ။");
+        }
+        if (disposed || currentResultId !== resultId) return;
+        telegramSent = true;
+        setActionStatus("Telegram သို့ ပို့ပြီးပါပြီ။ Bot chat တွင် စစ်ဆေးပါ။");
+      } catch (error) {
+        if (disposed || currentResultId !== resultId) return;
+        setActionStatus(error instanceof TypeError
+          ? "ဆာဗာနှင့် ချိတ်ဆက်၍မရပါ။ အင်တာနက်ကို စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။"
+          : error.message || "Telegram သို့ ပို့၍မရပါ။ နောက်တစ်ကြိမ် ကြိုးစားပါ။");
+      } finally {
+        telegramSending = false;
+        if (!disposed) updateTelegramButton();
+      }
+    };
+
+    const tg = window.Telegram?.WebApp;
+    if (tg?.isVersionAtLeast?.("6.9") && typeof tg.requestWriteAccess === "function") {
+      tg.requestWriteAccess((allowed) => {
+        if (disposed || currentResultId !== resultId) return;
+        if (allowed === false) {
+          telegramSending = false;
+          updateTelegramButton();
+          setActionStatus("Telegram chat သို့ ပို့ခွင့်ပြုရန် Bot chat တွင် Start နှိပ်ပြီး ထပ်ကြိုးစားပါ။");
+          return;
+        }
+        void doSend();
+      });
+    } else {
+      void doSend();
     }
   };
 
