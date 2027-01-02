@@ -9,7 +9,7 @@ import { normalizeSubtitleStyle, placement } from "./public/subtitle-layout.js";
 import { MAX_BLUR_REGIONS, normalizeBlurRegions } from "./public/video-editor.js";
 import { authenticate, checkFile, signFile } from "./src/auth.js";
 import { UserError } from "./src/errors.js";
-import { synthesizeEdgeTts } from "./src/edge-tts.js";
+import { convertMp3ToWav, synthesizeEdgeTts } from "./src/edge-tts.js";
 import { processVideo } from "./src/pipeline.js";
 import { VOICES } from "./src/speak.js";
 import { LANGUAGES } from "./src/transcribe.js";
@@ -245,6 +245,7 @@ async function route(req, res) {
   }
 
   if (get && (await voiceStudio.handleFileRoute(req, res, url))) return;
+  if (get && (await edgeTts.handleFileRoute(req, res, url))) return;
   if (!url.pathname.startsWith("/api/")) throw new UserError("Not found", 404);
   const user = authenticate(req); // every API call needs a valid Telegram sign-in
   if (await voiceStudio.handleApiRoute(req, res, url, user)) return;
@@ -278,12 +279,15 @@ async function route(req, res) {
 const voiceStudio = createVoiceStudioService({ dataDir: DATA, sendFile, json });
 const edgeTts = createEdgeTtsService({
   generate: synthesizeEdgeTts,
+  convertToWav: convertMp3ToWav,
+  previewCacheTtlMs: 15 * 60_000,
   json,
 });
 await voiceStudio.init();
 await load();
 await cleanup();
 setInterval(cleanup, 3600_000).unref();
+setInterval(() => { void edgeTts.prune(); }, 10 * 60_000).unref();
 
 const server = createServer(async (req, res) => {
   try {

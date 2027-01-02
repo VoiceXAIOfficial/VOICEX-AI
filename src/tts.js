@@ -1,5 +1,12 @@
+import { randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { pipeline } from "node:stream/promises";
+import { checkTtsFile, signTtsFile } from "./auth.js";
 import { UserError } from "./errors.js";
-import { validateEdgeTtsPreviewRequest, validateEdgeTtsRequest } from "./edge-tts.js";
+import { convertMp3ToWav, validateEdgeTtsPreviewRequest, validateEdgeTtsRequest } from "./edge-tts.js";
 
 const MAX_BODY_BYTES = 24 * 1024;
 const WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -7,6 +14,16 @@ const DEFAULT_PER_DAY = 10;
 const DEFAULT_PREVIEW_PER_DAY = 20;
 const DEFAULT_MAX_CONCURRENT = 2;
 const DEFAULT_PREVIEW_CACHE_MAX = 24;
+const DEFAULT_RESULT_TTL_MS = 30 * 60 * 1000;
+const DEFAULT_MAX_RESULTS = 100;
+const DEFAULT_MAX_RESULTS_PER_USER = 5;
+const DEFAULT_MAX_TOTAL_RESULT_BYTES = 200 * 1024 * 1024;
+const DEFAULT_WAV_LINK_TTL_SEC = 120;
+const RESULT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VOICE_SHORT = {
+  "my-MM-ThihaNeural": "thiha",
+  "my-MM-NilarNeural": "nilar",
+};
 
 async function readJson(req) {
   const declaredLength = Number(req.headers["content-length"]);
@@ -31,12 +48,13 @@ async function readJson(req) {
   }
 }
 
-function sendMp3(res, audio) {
+function sendMp3(res, audio, extraHeaders = {}) {
   res.writeHead(200, {
     "Content-Type": "audio/mpeg",
     "Content-Length": audio.length,
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    ...extraHeaders,
   });
   res.end(audio);
 }
@@ -44,11 +62,17 @@ function sendMp3(res, audio) {
 export function createEdgeTtsService({
   generate,
   json,
+  convertToWav = convertMp3ToWav,
   maxPerDay = DEFAULT_PER_DAY,
   maxPreviewPerDay = DEFAULT_PREVIEW_PER_DAY,
   maxConcurrent = DEFAULT_MAX_CONCURRENT,
   previewCacheTtlMs = 0,
   previewCacheMax = DEFAULT_PREVIEW_CACHE_MAX,
+  resultTtlMs = DEFAULT_RESULT_TTL_MS,
+  maxResults = DEFAULT_MAX_RESULTS,
+  maxResultsPerUser = DEFAULT_MAX_RESULTS_PER_USER,
+  maxTotalResultBytes = DEFAULT_MAX_TOTAL_RESULT_BYTES,
+  wavLinkTtlSec = DEFAULT_WAV_LINK_TTL_SEC,
   now = Date.now,
 } = {}) {
   if (typeof generate !== "function" || typeof json !== "function") {
@@ -66,7 +90,92 @@ export function createEdgeTtsService({
   const previewsByUser = new Map();
   const previewCache = new Map();
   const activeByUser = new Set();
+  const activeWavByUser = new Set();
+  const results = new Map();
+  let resultsDirPromise = null;
+  let resultsDirPath = null;
+  let totalResultBytes = 0;
   let active = 0;
+
+  async function ensureResultsDir() {
+    if (!resultsDirPromise) {
+      resultsDirPromise = mkdtemp(path.join(os.tmpdir(), "voicex-tts-results-")).then((dir) => {
+        resultsDirPath = dir;
+        return dir;
+      }).catch((error) => {
+        resultsDirPromise = null;
+        throw error;
+      });
+    }
+    return resultsDirPromise;
+  }
+
+  async function deleteResult(id) {
+    const entry = results.get(id);
+    if (!entry) return;
+    results.delete(id);
+    totalResultBytes = Math.max(0, totalResultBytes - entry.mp3Size);
+    await rm(entry.mp3Path, { force: true }).catch(() => {});
+  }
+
+  async function pruneResults(time = now()) {
+    const expired = [];
+    for (const [id, entry] of results) {
+      if (time >= entry.expiresAt) expired.push(id);
+    }
+    for (const id of expired) await deleteResult(id);
+  }
+
+  async function storeResult({ userId, request, audio }) {
+    const time = now();
+    await pruneResults(time);
+
+    const userEntries = [...results.values()]
+      .filter((entry) => entry.userId === userId)
+      .sort((a, b) => a.createdAt - b.createdAt);
+    while (userEntries.length >= maxResultsPerUser) {
+      const oldest = userEntries.shift();
+      await deleteResult(oldest.id);
+    }
+    while (results.size >= maxResults || (totalResultBytes + audio.length > maxTotalResultBytes && results.size > 0)) {
+      const oldestId = results.keys().next().value;
+      await deleteResult(oldestId);
+    }
+
+    const dir = await ensureResultsDir();
+    const id = randomUUID();
+    const mp3Path = path.join(dir, `${id}.mp3`);
+    await writeFile(mp3Path, audio, { mode: 0o600 });
+
+    const voiceLabel = VOICE_SHORT[request.voice] || "tts";
+    const entry = {
+      id,
+      userId,
+      voice: request.voice,
+      speed: request.speed,
+      pitch: request.pitch,
+      mp3Path,
+      mp3Size: audio.length,
+      filenameBase: `voicex-tts-${voiceLabel}-${id.slice(0, 8)}`,
+      createdAt: time,
+      expiresAt: time + resultTtlMs,
+      sendingToTelegram: false,
+      sentToTelegram: false,
+    };
+    results.set(id, entry);
+    totalResultBytes += audio.length;
+    return entry;
+  }
+
+  async function getOwnedResult(id, userId) {
+    if (!RESULT_ID_RE.test(id)) throw new UserError("Generated audio not found or expired.", 404);
+    await pruneResults();
+    const entry = results.get(id);
+    if (!entry || entry.userId !== userId) {
+      throw new UserError("Generated audio not found or expired.", 404);
+    }
+    return entry;
+  }
 
   function enforceRateLimit(store, userId, limit, message, time) {
     const recent = (store.get(userId) || []).filter((stamp) => time - stamp < WINDOW_MS);
@@ -133,6 +242,46 @@ export function createEdgeTtsService({
     }
   }
 
+  async function streamWavForResult(req, res, entry) {
+    if (activeWavByUser.has(entry.userId)) {
+      throw new UserError("WAV conversion is already in progress. Please wait.", 429);
+    }
+    activeWavByUser.add(entry.userId);
+    let wav;
+    try {
+      wav = await convertToWav(entry.mp3Path);
+      res.writeHead(200, {
+        "Content-Type": "audio/wav",
+        "Content-Length": wav.size,
+        "Content-Disposition": `attachment; filename="${entry.filenameBase}.wav"`,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      if (req.method === "HEAD") {
+        res.end();
+        return;
+      }
+      await pipeline(createReadStream(wav.wavPath), res).catch(() => {});
+    } finally {
+      activeWavByUser.delete(entry.userId);
+      if (wav) await wav.cleanup().catch(() => {});
+    }
+  }
+
+  async function handleFileRoute(req, res, url) {
+    const match = url.pathname.match(/^\/tts-files\/([0-9a-f-]{36})\/wav$/i);
+    if (!match) return false;
+    if (req.method !== "GET" && req.method !== "HEAD") throw new UserError("Method not allowed", 405);
+
+    await pruneResults();
+    const entry = results.get(match[1]);
+    if (!entry || !checkTtsFile(entry.id, entry.userId, url.searchParams)) {
+      throw new UserError("This download link has expired.", 404);
+    }
+    await streamWavForResult(req, res, entry);
+    return true;
+  }
+
   async function handleApiRoute(req, res, url, user) {
     if (url.pathname === "/api/tts/generate") {
       if (req.method !== "POST") throw new UserError("Method not allowed", 405);
@@ -147,7 +296,8 @@ export function createEdgeTtsService({
         limitMessage: "Daily TTS limit reached. Try again tomorrow.",
         request,
       });
-      sendMp3(res, audio);
+      const entry = await storeResult({ userId, request, audio });
+      sendMp3(res, audio, { "X-TTS-Result-Id": entry.id });
       return true;
     }
 
@@ -170,8 +320,42 @@ export function createEdgeTtsService({
       return true;
     }
 
+    const resultMatch = url.pathname.match(/^\/api\/tts\/results\/([0-9a-f-]{36})\/(wav|wav-link)$/i);
+    if (resultMatch) {
+      const userId = user?.id;
+      if (!Number.isSafeInteger(userId)) throw new UserError("Telegram sign-in is required.", 401);
+      const [, id, action] = resultMatch;
+      const entry = await getOwnedResult(id, userId);
+
+      if (action === "wav") {
+        if (req.method !== "GET" && req.method !== "HEAD") throw new UserError("Method not allowed", 405);
+        await streamWavForResult(req, res, entry);
+        return true;
+      }
+
+      if (action === "wav-link") {
+        if (req.method !== "POST") throw new UserError("Method not allowed", 405);
+        const signed = signTtsFile(entry.id, entry.userId, wavLinkTtlSec);
+        json(res, 200, {
+          url: signed.url,
+          filename: `${entry.filenameBase}.wav`,
+          expiresAt: signed.expiresAt,
+        });
+        return true;
+      }
+    }
+
     return false;
   }
 
-  return { handleApiRoute };
+  async function dispose() {
+    results.clear();
+    totalResultBytes = 0;
+    const dir = resultsDirPath;
+    resultsDirPath = null;
+    resultsDirPromise = null;
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+
+  return { handleApiRoute, handleFileRoute, prune: pruneResults, dispose };
 }

@@ -47,3 +47,19 @@ export function checkFile(jobId, file, query) {
   const expires = Number(query.get("expires"));
   return expires > Date.now() / 1000 && same(signature(`${jobId}/${file}/${expires}`), Buffer.from(query.get("sig") || "", "hex"));
 }
+
+const ttsSignature = (value) => hmac(hmac("VoiceXTtsWav", token()), value);
+
+export function signTtsFile(resultId, userId, ttl = 120) {
+  const expires = Math.floor(Date.now() / 1000) + ttl;
+  const sig = ttsSignature(`${resultId}/${userId}/${expires}`).toString("hex");
+  return {
+    url: `/tts-files/${resultId}/wav?expires=${expires}&sig=${sig}`,
+    expiresAt: expires * 1000,
+  };
+}
+
+export function checkTtsFile(resultId, userId, query) {
+  const expires = Number(query.get("expires"));
+  return expires > Date.now() / 1000 && same(ttsSignature(`${resultId}/${userId}/${expires}`), Buffer.from(query.get("sig") || "", "hex"));
+}

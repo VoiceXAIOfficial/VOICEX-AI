@@ -300,7 +300,7 @@ export function mountTtsStudio({ container }) {
             📱 Telegram သို့ ပို့မည်
           </button>
         </div>
-        <p class="tts-muted">WAV download နှင့် Telegram ပို့ခြင်းကို backend မချိတ်ဆက်ရသေးပါ။</p>
+        <p id="ttsActionStatus" class="tts-muted" role="status" aria-live="polite" hidden></p>
       </section>
     </div>
   `;
@@ -314,11 +314,16 @@ export function mountTtsStudio({ container }) {
   const audio = $("ttsAudio");
   const defaultPreviewButton = $("ttsVoicePreview");
   const adjustedPreviewButton = $("ttsAdjustedPreview");
+  const wavButton = $("ttsWav");
+  const telegramButton = $("ttsTelegram");
+  const actionStatus = $("ttsActionStatus");
   const previewAudio = document.createElement("audio");
   previewAudio.preload = "none";
   let audioUrl = null;
   let previewAudioUrl = null;
+  let currentResultId = null;
   let generating = false;
+  let wavDownloading = false;
   let disposed = false;
   let generationController = null;
   let previewController = null;
@@ -351,6 +356,12 @@ export function mountTtsStudio({ container }) {
     };
   }
 
+  function setActionStatus(message) {
+    actionStatus.textContent = message;
+    actionStatus.hidden = !message;
+    if (message) actionStatus.scrollIntoView({ block: "nearest" });
+  }
+
   async function isValidMp3Blob(blob) {
     if (!blob || !blob.size) return false;
     const prefix = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
@@ -360,13 +371,33 @@ export function mountTtsStudio({ container }) {
     );
   }
 
+  async function isValidWavBlob(blob) {
+    if (!blob || blob.size < 44) return false;
+    const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    return (
+      String.fromCharCode(...header.subarray(0, 4)) === "RIFF" &&
+      String.fromCharCode(...header.subarray(8, 12)) === "WAVE"
+    );
+  }
+
+  function updateWavButton() {
+    wavButton.disabled = generating || wavDownloading || !currentResultId;
+    wavButton.setAttribute("aria-busy", String(wavDownloading));
+    wavButton.textContent = wavDownloading ? "⏳ WAV ပြောင်းနေသည်..." : "📥 WAV ဒေါင်းလုဒ်";
+  }
+
   function clearAudio() {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     audioUrl = null;
+    currentResultId = null;
+    wavDownloading = false;
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
     result.hidden = true;
+    updateWavButton();
+    telegramButton.disabled = true;
+    setActionStatus("");
   }
 
   function setPreviewStatus(mode, message) {
@@ -464,6 +495,7 @@ export function mountTtsStudio({ container }) {
     generateButton.textContent = value ? "⏳ အသံဖန်တီးနေသည်..." : "🎙️ အသံ ထုတ်မည်";
     generationControls.forEach((control) => { control.disabled = value; });
     updatePreviewButtons();
+    updateWavButton();
   }
 
   function clearPreviousGeneration() {
@@ -676,11 +708,15 @@ export function mountTtsStudio({ container }) {
       }
       const blob = await response.blob();
       if (!(await isValidMp3Blob(blob))) throw new Error("ရရှိလာသော MP3 ဖိုင်သည် ဖွင့်၍မရပါ။");
+      if (disposed) return;
 
+      const resultId = response.headers.get("X-TTS-Result-Id") || "";
+      currentResultId = /^[0-9a-f-]{36}$/i.test(resultId) ? resultId : null;
       audioUrl = URL.createObjectURL(blob);
       audio.src = audioUrl;
       audio.load();
       result.hidden = false;
+      updateWavButton();
       setStatus("အသံဖိုင် အောင်မြင်စွာ ဖန်တီးပြီးပါပြီ။");
     } catch (error) {
       if (disposed) return;
@@ -692,6 +728,89 @@ export function mountTtsStudio({ container }) {
     } finally {
       generationController = null;
       if (!disposed) setGenerating(false);
+    }
+  };
+
+  wavButton.onclick = async () => {
+    if (generating || wavDownloading || !currentResultId) return;
+    const resultId = currentResultId;
+    wavDownloading = true;
+    updateWavButton();
+    setActionStatus("WAV ဖိုင် ပြင်ဆင်နေပါတယ်။ ခဏစောင့်ပေးပါ။");
+
+    try {
+      const tg = window.Telegram?.WebApp;
+      const canDownloadFile = tg?.isVersionAtLeast?.("8.0") && typeof tg.downloadFile === "function";
+      const canOpenLink = typeof tg?.openLink === "function";
+
+      if (canDownloadFile || canOpenLink) {
+        const linkRes = await fetch(`/api/tts/results/${resultId}/wav-link`, {
+          method: "POST",
+          headers: authHeaders(),
+        });
+        if (!linkRes.ok) {
+          const body = await linkRes.json().catch(() => ({}));
+          throw new Error(body.error || "WAV ဒေါင်းလုဒ်လင့်ခ် ဖန်တီး၍မရပါ။");
+        }
+        const data = await linkRes.json();
+        const downloadUrl = new URL(data.url, location.href).href;
+        const filename = typeof data.filename === "string" && data.filename.endsWith(".wav")
+          ? data.filename
+          : `voicex-tts-${resultId.slice(0, 8)}.wav`;
+
+        if (canDownloadFile) {
+          tg.downloadFile({ url: downloadUrl, file_name: filename }, (accepted) => {
+            if (disposed || currentResultId !== resultId) return;
+            setActionStatus(accepted === false
+              ? "WAV ဒေါင်းလုဒ်ကို ပယ်ဖျက်လိုက်ပါတယ်။"
+              : "WAV ဖိုင် ဒေါင်းလုဒ် စတင်ပြီးပါပြီ။");
+          });
+        } else {
+          tg.openLink(downloadUrl);
+          if (!disposed && currentResultId === resultId) {
+            setActionStatus("WAV ဖိုင်ကို Browser တွင် ဖွင့်ပြီး ဒေါင်းလုဒ်လုပ်နေပါတယ်။");
+          }
+        }
+        return;
+      }
+
+      const wavRes = await fetch(`/api/tts/results/${resultId}/wav`, {
+        method: "GET",
+        headers: authHeaders(),
+      });
+      if (!wavRes.ok) {
+        const body = await wavRes.json().catch(() => ({}));
+        throw new Error(body.error || "WAV ဖိုင် ဒေါင်းလုဒ်လုပ်၍မရပါ။");
+      }
+      if (!wavRes.headers.get("content-type")?.toLowerCase().startsWith("audio/wav")) {
+        throw new Error("Server မှ WAV အသံဖိုင် မရရှိပါ။");
+      }
+      const wavBlob = await wavRes.blob();
+      if (!(await isValidWavBlob(wavBlob))) {
+        throw new Error("ရရှိလာသော WAV ဖိုင်သည် မမှန်ပါ။");
+      }
+      if (disposed || currentResultId !== resultId) return;
+
+      const disposition = wavRes.headers.get("content-disposition") || "";
+      const nameMatch = disposition.match(/filename="([^"]+\.wav)"/i);
+      const filename = nameMatch ? nameMatch[1] : `voicex-tts-${resultId.slice(0, 8)}.wav`;
+      const wavUrl = URL.createObjectURL(wavBlob);
+      const link = document.createElement("a");
+      link.href = wavUrl;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(wavUrl), 10_000);
+      setActionStatus("WAV ဖိုင် ဒေါင်းလုဒ် စတင်ပြီးပါပြီ။");
+    } catch (error) {
+      if (disposed || currentResultId !== resultId) return;
+      setActionStatus(error instanceof TypeError
+        ? "ဆာဗာနှင့် ချိတ်ဆက်၍မရပါ။ အင်တာနက်ကို စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။"
+        : error.message || "WAV ဖိုင် ဒေါင်းလုဒ်လုပ်၍မရပါ။");
+    } finally {
+      wavDownloading = false;
+      if (!disposed) updateWavButton();
     }
   };
 
