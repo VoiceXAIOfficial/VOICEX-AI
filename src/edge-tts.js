@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -39,6 +39,27 @@ export function validateEdgeTtsRequest(input) {
     speed: input.speed,
     pitch: input.pitch,
   };
+}
+
+export const PREVIEW_SAMPLE_TEXT = "မင်္ဂလာပါ။ VoiceX AI မှ ကြိုဆိုပါတယ်။ ဒါက မြန်မာအသံနမူနာ ဖြစ်ပါတယ်။";
+
+export function validateEdgeTtsPreviewRequest(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new UserError("Invalid TTS preview request.", 400);
+  }
+  const mode = input.mode;
+  if (mode !== "default" && mode !== "adjusted") {
+    throw new UserError("Invalid preview mode.", 400);
+  }
+  const speed = mode === "default" ? 0 : input.speed;
+  const pitch = mode === "default" ? 0 : input.pitch;
+  const validated = validateEdgeTtsRequest({
+    text: PREVIEW_SAMPLE_TEXT,
+    voice: input.voice,
+    speed,
+    pitch,
+  });
+  return { ...validated, mode };
 }
 
 function isMp3(audio) {
@@ -122,3 +143,80 @@ export function createEdgeTtsGenerator({
 }
 
 export const synthesizeEdgeTts = createEdgeTtsGenerator();
+
+const MAX_WAV_BYTES = 50 * 1024 * 1024;
+
+export function isWavHeader(header) {
+  return (
+    Buffer.isBuffer(header) &&
+    header.length >= 12 &&
+    header.subarray(0, 4).toString("latin1") === "RIFF" &&
+    header.subarray(8, 12).toString("latin1") === "WAVE"
+  );
+}
+
+export function createMp3ToWavConverter({
+  ffmpegBin = process.env.FFMPEG_BIN || "ffmpeg",
+  timeoutMs = 60_000,
+  maxBytes = MAX_WAV_BYTES,
+  run = execFileAsync,
+} = {}) {
+  return async function convertMp3ToWav(mp3Path) {
+    if (typeof mp3Path !== "string" || !mp3Path) {
+      throw new UserError("Generated audio file is unavailable.", 404);
+    }
+    let dir;
+    try {
+      dir = await mkdtemp(path.join(os.tmpdir(), "voicex-wav-"));
+    } catch (error) {
+      console.error("WAV temporary directory creation failed.", error.code || "unknown");
+      throw new UserError("WAV temporary storage is unavailable.", 503);
+    }
+    const wavPath = path.join(dir, "speech.wav");
+    const cleanup = () => rm(dir, { recursive: true, force: true });
+
+    try {
+      await run(ffmpegBin, [
+        "-y",
+        "-v", "error",
+        "-i", mp3Path,
+        "-vn",
+        "-acodec", "pcm_s16le",
+        "-ar", "24000",
+        "-ac", "1",
+        wavPath,
+      ], { timeout: timeoutMs, maxBuffer: 1024 * 1024 });
+
+      const { size } = await stat(wavPath).catch(() => ({ size: 0 }));
+      if (size < 44) throw new UserError("WAV conversion returned an empty audio file.", 502);
+      if (size > maxBytes) throw new UserError("Converted WAV file exceeds the size limit.", 413);
+
+      const handle = await open(wavPath, "r");
+      let header;
+      try {
+        header = Buffer.alloc(12);
+        const { bytesRead } = await handle.read(header, 0, 12, 0);
+        header = header.subarray(0, bytesRead);
+      } finally {
+        await handle.close();
+      }
+      if (!isWavHeader(header)) throw new UserError("WAV conversion produced an invalid file.", 502);
+
+      return { wavPath, size, cleanup };
+    } catch (error) {
+      await cleanup();
+      if (error instanceof UserError) throw error;
+      if (error.code === "ETIMEDOUT" || error.killed) {
+        throw new UserError("WAV conversion timed out. Please try again.", 504);
+      }
+      if (error.code === "ENOENT" && error.path === ffmpegBin) {
+        console.error("FFmpeg executable is unavailable.");
+        throw new UserError("WAV conversion is not available on this server.", 503);
+      }
+      console.error("WAV conversion failed.", error.code || "unknown", sanitizeStderr(error.stderr, ""));
+      throw new UserError("Could not convert audio to WAV. Please try again.", 502);
+    }
+  };
+}
+
+export const convertMp3ToWav = createMp3ToWavConverter();
