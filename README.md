@@ -17,9 +17,15 @@ Users sign in with Telegram only: every API call carries Mini App `initData`, ve
 
 ## TTS Studio API
 
-`POST /api/tts/generate` requires the same Telegram `Authorization: tma <initData>` header as the other APIs. Send JSON with `text` (1–5000 Unicode code points), `voice` (`my-MM-ThihaNeural` or `my-MM-NilarNeural`), `speed` (-50 to +50 in 5% increments), and `pitch` (-20 to +20 Hz). A successful request returns the generated MP3 bytes as `audio/mpeg`; errors return JSON. Audio is delivered only in the authenticated response and is not stored under a public URL.
+Every TTS API call requires the same Telegram `Authorization: tma <initData>` header as the other APIs:
 
-Edge TTS generation runs the `edge-tts` executable installed by the Dockerfile, with FFmpeg decoding the result before it is returned. Each instance allows up to 10 generation requests per authenticated Telegram user per rolling 24 hours and at most 2 concurrent generations. These limits are in-memory and reset when an instance restarts; use the documented single Railway replica setting. The Phase 2 UI integrates generation only; voice previews, WAV conversion, and Telegram sending remain unavailable until their separate phases.
+- `POST /api/tts/generate` — JSON with `text` (1–5000 Unicode code points), `voice` (`my-MM-ThihaNeural` or `my-MM-NilarNeural`), `speed` (-50 to +50 in 5% increments), and `pitch` (-20 to +20 Hz). Returns `audio/mpeg` bytes and an `X-TTS-Result-Id` header referencing a temporary, owner-bound result (30-minute TTL, bounded count and size).
+- `POST /api/tts/preview` — JSON with `mode` (`default` or `adjusted`), `voice`, and optional `speed`/`pitch` (forced to `0` for `default`). Always uses a fixed server-side Myanmar sample sentence and returns `audio/mpeg`. Shares per-user and global concurrency limits with generation, with a separate rolling 24-hour preview limit (20 per user).
+- `GET /api/tts/results/:id/wav` — Converts the authenticated owner's generated MP3 to PCM WAV via FFmpeg (`24 kHz`, mono, `pcm_s16le`), returns `audio/wav` with a `.wav` `Content-Disposition: attachment` filename, and deletes the temporary WAV immediately after streaming.
+- `POST /api/tts/results/:id/wav-link` — Issues a short-lived (120-second), HMAC-signed, owner-bound `/tts-files/:id/wav?expires=...&sig=...` link for Telegram Mini App WebView downloads (`downloadFile` / `openLink`, including iPhone Telegram WebView).
+- `POST /api/tts/results/:id/send` — Sends the authenticated owner's generated MP3 to their own Telegram chat (derived solely from verified `initData`) via Bot API `sendAudio`, preventing duplicate sends.
+
+Edge TTS generation runs the `edge-tts` executable installed by the Dockerfile, with FFmpeg decoding the result before it is returned. Each instance allows up to 10 generation requests and 20 preview requests per authenticated Telegram user per rolling 24 hours, and at most 2 concurrent syntheses. These limits and ephemeral TTS results are in-memory/temporary and reset when an instance restarts; use the documented single Railway replica setting.
 
 ## Deploy on Railway
 

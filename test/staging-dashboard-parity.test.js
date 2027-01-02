@@ -55,6 +55,10 @@ test("TTS loads only on its route and cannot block dashboard startup", () => {
   assert.match(ttsJs, /my-MM-NilarNeural/);
   assert.match(ttsJs, /maxlength="5000"/);
   assert.match(ttsJs, /fetch\("\/api\/tts\/generate"/);
+  assert.match(ttsJs, /fetch\("\/api\/tts\/preview"/);
+  assert.match(ttsJs, /\/api\/tts\/results\/\$\{resultId\}\/wav/);
+  assert.match(ttsJs, /\/api\/tts\/results\/\$\{resultId\}\/send/);
+  assert.match(ttsJs, /X-TTS-Result-Id/);
   assert.match(ttsJs, /Authorization:\s*`tma \$\{window\.Telegram\?\.WebApp\?\.initData/);
   assert.match(ttsJs, /startsWith\("audio\/mpeg"\)/);
   assert.match(ttsJs, /audio\.src = audioUrl/);
@@ -67,6 +71,7 @@ test("TTS loads only on its route and cannot block dashboard startup", () => {
   assert.match(ttsJs, /aria-disabled="true"/);
   assert.match(ttsJs, /\$\("ttsWav"\)\.disabled = true/);
   assert.match(ttsJs, /\$\("ttsTelegram"\)\.disabled = true/);
+  assert.match(serverJs, /edgeTts\.handleFileRoute/);
   assert.match(css, /body\.vx-tts\s*\{[\s\S]*?--vx-bg:\s*#0B1020;[\s\S]*?--vx-surface:\s*#151A2E;[\s\S]*?--vx-ink:\s*#F9FAFB/);
   assert.match(css, /body\.vx-tts \.vx-ph-card\s*\{[\s\S]*?background:\s*transparent/);
   assert.match(css, /body\.vx-tts #vxPlaceholder\s*\{[\s\S]*?padding-bottom:\s*12px;[\s\S]*?overflow-y:\s*auto/);

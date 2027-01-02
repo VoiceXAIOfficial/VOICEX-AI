@@ -260,6 +260,8 @@ export function createEdgeTtsService({
         "X-Content-Type-Options": "nosniff",
       });
       if (req.method === "HEAD") {
+        await wav.cleanup().catch(() => {});
+        wav = null;
         res.end();
         return;
       }
