@@ -65,6 +65,7 @@ async function withApi({ generate = async () => fixture, maxPerDay = 10, maxConc
   try {
     await run(baseUrl);
   } finally {
+    await tts.dispose();
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
     if (priorToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
