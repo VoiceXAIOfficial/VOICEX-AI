@@ -18,7 +18,7 @@ test("video graph overlays only cropped blur patches and supports multiple regio
     { x: 0.1, y: 0.2, width: 0.3, height: 0.4, strength: 8 },
     { x: 0.6, y: 0.1, width: 0.2, height: 0.2, strength: 16 },
   ], true);
-  assert.match(graph, /split=3\[base0\]\[source0\]\[source1\]/);
+  assert.match(graph, /scale=1000:500,setsar=1,split=3\[base0\]\[source0\]\[source1\]/);
   assert.match(graph, /\[source0\]crop=300:200:100:100,gblur=sigma=8:steps=2\[blur0\]/);
   assert.match(graph, /\[base0\]\[blur0\]overlay=100:100:shortest=1\[base1\]/);
   assert.match(graph, /\[source1\]crop=200:100:600:50,gblur=sigma=16:steps=2\[blur1\]/);
@@ -27,5 +27,5 @@ test("video graph overlays only cropped blur patches and supports multiple regio
 });
 
 test("no blur areas preserve the original scaled video and subtitle option", () => {
-  assert.equal(videoFilterGraph(640, 360, [], false), "[0:v:0]scale=640:360[base0];[base0]format=yuv420p[video]");
+  assert.equal(videoFilterGraph(640, 360, [], false), "[0:v:0]scale=640:360,setsar=1[base0];[base0]format=yuv420p[video]");
 });

@@ -29,7 +29,7 @@ test("ASS export matches box geometry, Noto Myanmar, position, size, and text al
     1000,
     { ...DEFAULTS, x: 0.5, y: 0.5, width: 0.8, height: 0.4, fontScale: 1.5, align: "right", position: "middle" },
   );
-  assert.match(tracks.ass, /Style: D,Noto Sans Myanmar,83,/);
+  assert.match(tracks.ass, /Style: D,Noto Sans Myanmar,181,&H00FFFFFF,&H00000000,&H80000000,0,1,7,1,2,0,0,0,1/);
   assert.ok(tracks.ass.includes("\\an6\\pos(900,500)\\clip(100,300,900,700)"));
   assert.match(tracks.ass, /မင်္ဂလာပါ/);
   assert.match(tracks.srt, /00:00:01,000 --> 00:00:03,000/);

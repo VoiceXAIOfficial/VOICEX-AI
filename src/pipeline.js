@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { layout, normalizeSubtitleStyle, outputSize, SUBTITLE_STYLES, subtitlePosition, wrap } from "../public/subtitle-layout.js";
+import { ASS_FONT_SCALE, layout, normalizeSubtitleStyle, outputSize, SUBTITLE_STYLES, subtitlePosition, wrap } from "../public/subtitle-layout.js";
 import { videoFilterGraph } from "../public/video-editor.js";
 import { UserError } from "./errors.js";
 import { transcribe } from "./transcribe.js";
@@ -38,7 +38,7 @@ async function probe(file) {
   const duration = Number(info.format.duration);
   if (!(duration > 0)) throw new UserError("Could not tell how long that video is.");
   if (duration > MAX_MINUTES * 60) throw new UserError(`Videos can be up to ${MAX_MINUTES} minutes long.`);
-  const rotation = Math.abs(Number(video.side_data_list?.find((d) => d.rotation)?.rotation || 0));
+  const rotation = Math.abs(Number(video.side_data_list?.find((d) => d.rotation)?.rotation ?? video.tags?.rotate ?? 0));
   let [width, height] = [video.width, video.height];
   if (rotation % 180 === 90) [width, height] = [height, width];
   return { duration, width, height };
@@ -171,6 +171,7 @@ export function buildSubtitleTracks(lines, width, height, choice) {
   const at = (s) => stamp(s, ".").slice(1, -1); // ASS wants H:MM:SS.cc
   const renderedCues = choice.visible === false ? [] : cues;
   const style = SUBTITLE_STYLES[normalizeSubtitleStyle(choice?.style)];
+  const assFontSize = Math.round(fontSize * ASS_FONT_SCALE);
   const assOutline = style.borderStyle === 3 ? Math.max(4, Math.round(fontSize * 0.16)) : outline;
   const ass = `[Script Info]
 ScriptType: v4.00+
@@ -181,7 +182,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: D,Noto Sans Myanmar,${fontSize},${style.primary},${style.outline},${style.back},${style.bold},${style.borderStyle},${assOutline},${style.shadow},2,0,0,0,1
+Style: D,Noto Sans Myanmar,${assFontSize},${style.primary},${style.outline},${style.back},${style.bold},${style.borderStyle},${assOutline},${style.shadow},2,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Text

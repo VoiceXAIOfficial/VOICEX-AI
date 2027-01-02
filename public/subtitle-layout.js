@@ -2,6 +2,11 @@
 
 // Text height as a share of the video's shorter side.
 export const SIZES = { small: 0.042, medium: 0.055, large: 0.085 };
+// Shared line height used by both CSS preview and layout() row fitting.
+export const LINE_HEIGHT = 1.35;
+// libass scales Fontsize to (usWinAscent + usWinDescent) instead of CSS em-square.
+// Measured from NotoSansMyanmar-Regular.ttf / Bold.ttf: (1324 + 860) / 1000 = 2.184.
+export const ASS_FONT_SCALE = 2.184;
 export const POSITIONS = ["top", "middle", "bottom"];
 export const DEFAULTS = {
   x: 0.5,
@@ -132,10 +137,10 @@ export function layout(width, height, choice = DEFAULTS) {
   const boxHeight = clamp(numberOr(choice.height, DEFAULTS.height), MIN_BOX_SIZE, 1);
   const x = clamp(numberOr(choice.x, DEFAULTS.x), boxWidth / 2, 1 - boxWidth / 2);
   const y = clamp(numberOr(choice.y, positionCenter(choice.position)), boxHeight / 2, 1 - boxHeight / 2);
-  const maxChars = Math.max(2, Math.floor((boxWidth * width) / (fontSize * 0.75)));
+  const maxChars = Math.max(2, Math.floor((boxWidth * width) / (fontSize * 0.85)));
   const align = ALIGNMENTS.includes(choice.align) ? choice.align : DEFAULTS.align;
   const position = POSITIONS.includes(choice.position) ? choice.position : DEFAULTS.position;
-  const maxRows = Math.max(1, Math.floor((boxHeight * height) / (fontSize * 1.2)));
+  const maxRows = Math.max(1, Math.floor((boxHeight * height) / (fontSize * LINE_HEIGHT)));
   return { x, y, fontSize, fontScale, outline, maxChars, maxRows, boxWidth, boxHeight, align, position };
 }
 
