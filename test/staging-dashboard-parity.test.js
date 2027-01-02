@@ -54,6 +54,12 @@ test("TTS loads only on its route and cannot block dashboard startup", () => {
   assert.match(ttsJs, /my-MM-ThihaNeural/);
   assert.match(ttsJs, /my-MM-NilarNeural/);
   assert.match(ttsJs, /maxlength="5000"/);
+  assert.match(ttsJs, /fetch\("\/api\/tts\/generate"/);
+  assert.match(ttsJs, /Authorization:\s*`tma \$\{window\.Telegram\?\.WebApp\?\.initData/);
+  assert.match(ttsJs, /startsWith\("audio\/mpeg"\)/);
+  assert.match(ttsJs, /audio\.src = audioUrl/);
+  assert.match(ttsJs, /audio\.load\(\);\s*result\.hidden = false/);
+  assert.match(ttsJs, /generateButton\.disabled = value/);
   assert.match(ttsJs, /id="ttsVoicePreview"[\s\S]*?နမူနာ နားထောင်မည်/);
   assert.match(ttsJs, /id="ttsAdjustedPreview"[\s\S]*?ချိန်ညှိထားသော အသံနမူနာ နားထောင်မည်/);
   assert.match(ttsJs, /id="ttsGemini" disabled/);
@@ -68,6 +74,5 @@ test("TTS loads only on its route and cannot block dashboard startup", () => {
   assert.match(css, /@media \(max-width: 359px\)\s*\{[\s\S]*?body\.vx-tts \.vx-topbar-actions > button:first-child \{ display: none; \}/);
   assert.match(ttsJs, /width:\s*100%/);
   assert.match(ttsJs, /@media \(max-width: 359px\)/);
-  assert.doesNotMatch(ttsJs, /result\.hidden\s*=\s*false/);
   assert.doesNotMatch(ttsJs, /ttsAudio[^;]*\.src\s*=/);
 });

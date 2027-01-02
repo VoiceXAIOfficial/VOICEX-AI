@@ -33,7 +33,13 @@ const show = (...names) => {
 };
 const el = (tag, cls, text = "") => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 let file, current, timer;
+let cleanupTtsStudio;
 let config = { maxMb: 100, maxMinutes: 10 };
+
+function disposeTtsStudio() {
+  cleanupTtsStudio?.();
+  cleanupTtsStudio = undefined;
+}
 
 async function api(path, options = {}) {
   const res = await fetch("/api/" + path, { ...options, headers: { Authorization: "tma " + tg.initData } });
@@ -747,6 +753,7 @@ function vxTelegramId() {
 }
 
 function openPlaceholder(route) {
+  disposeTtsStudio();
   closeEditor();
   vxSetTab(route === "voice" || route === "tts" || route === "settings" ? route : "home");
   tg.BackButton.show();
@@ -775,7 +782,7 @@ function openPlaceholder(route) {
     void import("./tts-studio.js")
       .then(({ mountTtsStudio }) => {
         if ($("vxPlaceholder").hidden || titleEl.textContent !== "TTS Studio") return;
-        mountTtsStudio({ container: bodyEl });
+        cleanupTtsStudio = mountTtsStudio({ container: bodyEl });
       })
       .catch((error) => {
         console.error("TTS Studio initialization failed.", error);
@@ -833,6 +840,7 @@ function openPlaceholder(route) {
 }
 
 function openRecap() {
+  disposeTtsStudio();
   closeEditor();
   vxSetTab("recap");
   tg.BackButton.show();
@@ -842,6 +850,7 @@ function openRecap() {
 }
 
 async function openHistory() {
+  disposeTtsStudio();
   closeEditor();
   tg.BackButton.show();
   show("history");
@@ -901,6 +910,7 @@ async function refreshJobs(showWithForm = false) {
 }
 
 async function home() {
+  disposeTtsStudio();
   clearTimeout(timer);
   current = null;
   tg.BackButton.hide();

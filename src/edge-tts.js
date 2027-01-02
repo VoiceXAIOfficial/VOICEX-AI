@@ -1,78 +1,110 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { UserError } from "./errors.js";
 
 const execFileAsync = promisify(execFile);
-const EDGE_TTS_BIN =
-  process.env.EDGE_TTS_BIN || "/opt/edge-tts/bin/edge-tts";
+const ALLOWED_VOICES = new Set(["my-MM-ThihaNeural", "my-MM-NilarNeural"]);
+const MAX_TEXT_LENGTH = 5000;
+const MIN_SPEED = -50;
+const MAX_SPEED = 50;
+const MIN_PITCH = -20;
+const MAX_PITCH = 20;
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
-const ALLOWED_VOICES = new Set([
-  "my-MM-NilarNeural",
-  "my-MM-ThihaNeural",
-]);
-
-export async function synthesizeEdgeTts(text, voiceId) {
-  const cleanText = String(text || "").trim();
-
-  if (!cleanText) {
+export function validateEdgeTtsRequest(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new UserError("Invalid TTS request.", 400);
+  }
+  if (typeof input.text !== "string" || !input.text.trim()) {
     throw new UserError("စာသားထည့်ပေးပါ။", 400);
   }
-
-  if (cleanText.length > 5000) {
+  if (Array.from(input.text).length > MAX_TEXT_LENGTH) {
     throw new UserError("စာသားအရှည်ကန့်သတ်ချက် ကျော်နေပါတယ်။", 400);
   }
-
-  if (!ALLOWED_VOICES.has(voiceId)) {
+  if (!ALLOWED_VOICES.has(input.voice)) {
     throw new UserError("ရွေးချယ်ထားသော Edge အသံ မမှန်ပါ။", 400);
   }
-
-  const dir = await mkdtemp(path.join(os.tmpdir(), "voicex-edge-"));
-  const output = path.join(dir, "speech.mp3");
-
-  try {
-    await execFileAsync(
-      EDGE_TTS_BIN,
-      [
-        "--voice", voiceId,
-        "--text", cleanText,
-        "--write-media", output,
-      ],
-      {
-        timeout: 120000,
-        maxBuffer: 4 * 1024 * 1024,
-      }
-    );
-
-    const audio = await readFile(output);
-
-    const validMp3 =
-      audio.length > 128 &&
-      (
-        audio.subarray(0, 3).toString("latin1") === "ID3" ||
-        (audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0)
-      );
-
-    if (!validMp3) {
-      throw new UserError("Edge TTS အသံဖိုင် မမှန်ပါ။", 502);
-    }
-
-    return {
-      audio,
-      raw: false,
-    };
-  } catch (err) {
-    if (err instanceof UserError) throw err;
-
-    console.error("Edge TTS error:", err.message);
-
-    throw new UserError(
-      "Edge TTS ယာယီအသုံးမပြုနိုင်ပါ။ နောက်တစ်ကြိမ် ကြိုးစားပါ။",
-      502
-    );
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  if (!Number.isInteger(input.speed) || input.speed < MIN_SPEED || input.speed > MAX_SPEED || input.speed % 5 !== 0) {
+    throw new UserError("အမြန်နှုန်းကို -50 မှ +50 အတွင်း 5% အဆင့်ဖြင့် ရွေးပါ။", 400);
   }
+  if (!Number.isInteger(input.pitch) || input.pitch < MIN_PITCH || input.pitch > MAX_PITCH) {
+    throw new UserError("အသံမြင့်နှုန်းကို -20 မှ +20 Hz အတွင်း ရွေးပါ။", 400);
+  }
+  return {
+    text: input.text.trim(),
+    voice: input.voice,
+    speed: input.speed,
+    pitch: input.pitch,
+  };
 }
+
+function isMp3(audio) {
+  if (audio.length < 128) return false;
+  if (audio.subarray(0, 3).toString("latin1") === "ID3") return true;
+  for (let i = 0; i < Math.min(audio.length - 1, 4096); i++) {
+    if (audio[i] === 0xff && (audio[i + 1] & 0xe0) === 0xe0) return true;
+  }
+  return false;
+}
+
+export function createEdgeTtsGenerator({
+  edgeTtsBin = process.env.EDGE_TTS_BIN || "/opt/edge-tts/bin/edge-tts",
+  ffmpegBin = process.env.FFMPEG_BIN || "ffmpeg",
+  timeoutMs = 90_000,
+  run = execFileAsync,
+} = {}) {
+  return async function synthesizeEdgeTts(text, voice, speed = 0, pitch = 0) {
+    const request = validateEdgeTtsRequest({ text, voice, speed, pitch });
+    let dir;
+    try {
+      dir = await mkdtemp(path.join(os.tmpdir(), "voicex-edge-"));
+    } catch (error) {
+      console.error("Edge TTS temporary directory creation failed.", error.code || "unknown");
+      throw new UserError("Edge TTS temporary storage is unavailable.", 503);
+    }
+    const output = path.join(dir, "speech.mp3");
+    const rate = `${request.speed >= 0 ? "+" : ""}${request.speed}%`;
+    const pitchValue = `${request.pitch >= 0 ? "+" : ""}${request.pitch}Hz`;
+
+    try {
+      await run(edgeTtsBin, [
+        "--voice", request.voice,
+        "--text", request.text,
+        "--rate", rate,
+        "--pitch", pitchValue,
+        "--write-media", output,
+      ], { timeout: timeoutMs, maxBuffer: 1024 * 1024 });
+
+      const { size } = await stat(output).catch(() => ({ size: 0 }));
+      if (!size) throw new UserError("Edge TTS returned an empty audio file.", 502);
+      if (size > MAX_AUDIO_BYTES) throw new UserError("Generated audio exceeds the file size limit.", 502);
+      const audio = await readFile(output);
+      if (!isMp3(audio)) throw new UserError("Edge TTS returned an invalid MP3 file.", 502);
+
+      await run(ffmpegBin, ["-v", "error", "-i", output, "-f", "null", "-"], {
+        timeout: Math.min(timeoutMs, 15_000),
+        maxBuffer: 1024 * 1024,
+      });
+      return audio;
+    } catch (error) {
+      if (error instanceof UserError) throw error;
+      const timedOut = error.code === "ETIMEDOUT" || error.killed;
+      if (timedOut) {
+        throw new UserError("Edge TTS timed out. Please try again.", 504);
+      }
+      if (error.code === "ENOENT" && error.path === edgeTtsBin) {
+        console.error("Edge TTS executable is unavailable.");
+        throw new UserError("Edge TTS is not available on this server.", 503);
+      }
+      console.error("Edge TTS generation failed.", error.code || "unknown");
+      throw new UserError("Edge TTS is temporarily unavailable. Please try again.", 502);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+}
+
+export const synthesizeEdgeTts = createEdgeTtsGenerator();

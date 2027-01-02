@@ -9,11 +9,13 @@ import { normalizeSubtitleStyle, placement } from "./public/subtitle-layout.js";
 import { MAX_BLUR_REGIONS, normalizeBlurRegions } from "./public/video-editor.js";
 import { authenticate, checkFile, signFile } from "./src/auth.js";
 import { UserError } from "./src/errors.js";
+import { synthesizeEdgeTts } from "./src/edge-tts.js";
 import { processVideo } from "./src/pipeline.js";
 import { VOICES } from "./src/speak.js";
 import { LANGUAGES } from "./src/transcribe.js";
 import { sendVideo, setMenuButton } from "./src/telegram.js";
 import { createVoiceStudioService } from "./src/voice-studio.js";
+import { createEdgeTtsService } from "./src/tts.js";
 
 const root = import.meta.dirname;
 const DATA = process.env.DATA_DIR || path.join(root, "data");
@@ -246,6 +248,7 @@ async function route(req, res) {
   if (!url.pathname.startsWith("/api/")) throw new UserError("Not found", 404);
   const user = authenticate(req); // every API call needs a valid Telegram sign-in
   if (await voiceStudio.handleApiRoute(req, res, url, user)) return;
+  if (await edgeTts.handleApiRoute(req, res, url, user)) return;
 
   if (url.pathname === "/api/me" && get) {
     return json(res, 200, { name: user.first_name, ready: !missing().length, maxMb: MAX_MB, maxMinutes: MAX_MINUTES });
@@ -273,6 +276,10 @@ async function route(req, res) {
 }
 
 const voiceStudio = createVoiceStudioService({ dataDir: DATA, sendFile, json });
+const edgeTts = createEdgeTtsService({
+  generate: synthesizeEdgeTts,
+  json,
+});
 await voiceStudio.init();
 await load();
 await cleanup();
