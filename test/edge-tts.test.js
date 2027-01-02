@@ -105,14 +105,14 @@ after(async () => {
   if (fixtureDir) await rm(fixtureDir, { recursive: true, force: true });
 });
 
-test("Edge generator passes Myanmar text, voice, speed, and pitch as separate CLI arguments and validates decoded MP3", async () => {
+test("Edge generator passes both Myanmar voices and signed adjustments safely and validates MP3", async () => {
   const beforeDirs = await tempTtsDirs();
-  let edgeArgs;
+  const calls = [];
   const generate = createEdgeTtsGenerator({
     edgeTtsBin: "/mock/edge-tts",
     run: async (command, args, options) => {
       if (command === "/mock/edge-tts") {
-        edgeArgs = args;
+        calls.push(args);
         assert.equal(options.timeout, 90_000);
         await writeFile(args[args.indexOf("--write-media") + 1], fixture);
         return {};
@@ -121,14 +121,20 @@ test("Edge generator passes Myanmar text, voice, speed, and pitch as separate CL
     },
   });
 
-  const audio = await generate("မင်္ဂလာပါ VoiceX AI", "my-MM-NilarNeural", -15, -4);
-  assert.deepEqual(audio, fixture);
-  assert.deepEqual(edgeArgs.slice(0, 8), [
-    "--voice", "my-MM-NilarNeural",
-    "--text", "မင်္ဂလာပါ VoiceX AI",
-    "--rate", "-15%",
-    "--pitch", "-4Hz",
-  ]);
+  const cases = [
+    { voice: "my-MM-ThihaNeural", speed: 10, pitch: 3, rate: "--rate=+10%", pitchArg: "--pitch=+3Hz" },
+    { voice: "my-MM-NilarNeural", speed: -15, pitch: -4, rate: "--rate=-15%", pitchArg: "--pitch=-4Hz" },
+  ];
+  for (const { voice, speed, pitch, rate, pitchArg } of cases) {
+    const audio = await generate("မင်္ဂလာပါ VoiceX AI", voice, speed, pitch);
+    assert.deepEqual(audio, fixture);
+    assert.deepEqual(calls.at(-1).slice(0, 6), [
+      "--voice", voice,
+      "--text", "မင်္ဂလာပါ VoiceX AI",
+      rate,
+      pitchArg,
+    ]);
+  }
   assert.deepEqual(await tempTtsDirs(), beforeDirs);
 });
 
@@ -159,11 +165,58 @@ test("Edge generator maps timeout and invalid output errors and removes temporar
   await assert.rejects(invalidAudio(validRequest.text, validRequest.voice, 0, 0), { status: 502 });
   assert.deepEqual(await tempTtsDirs(), beforeDirs);
 
+  const invalidMp3 = createEdgeTtsGenerator({
+    edgeTtsBin: "/mock/edge-tts",
+    run: async (command, args, options) => {
+      if (command === "/mock/edge-tts") {
+        await writeFile(args[args.indexOf("--write-media") + 1], Buffer.concat([Buffer.from("ID3"), Buffer.alloc(509)]));
+        return {};
+      }
+      return execFileAsync(command, args, options);
+    },
+  });
+  await assert.rejects(invalidMp3(validRequest.text, validRequest.voice, 0, 0), { status: 502 });
+  assert.deepEqual(await tempTtsDirs(), beforeDirs);
+
   const missingOutput = createEdgeTtsGenerator({
     edgeTtsBin: "/mock/edge-tts",
     run: async () => ({}),
   });
   await assert.rejects(missingOutput(validRequest.text, validRequest.voice, 0, 0), { status: 502 });
+  assert.deepEqual(await tempTtsDirs(), beforeDirs);
+
+  const failed = createEdgeTtsGenerator({
+    edgeTtsBin: "/mock/edge-tts",
+    run: async () => {
+      const error = new Error("subprocess failed");
+      error.code = 2;
+      error.stderr = [
+        "edge-tts: error: argument --rate: expected one argument",
+        validRequest.text,
+        "Authorization: tma private-init-data",
+        "Bearer private-api-key",
+        "bot_token=123456:TEST_BOT_TOKEN_FOR_UNIT_TESTS",
+      ].join("\n");
+      throw error;
+    },
+  });
+  const priorToken = process.env.TELEGRAM_BOT_TOKEN;
+  process.env.TELEGRAM_BOT_TOKEN = "123456:TEST_BOT_TOKEN_FOR_UNIT_TESTS";
+  const logs = [];
+  const priorConsoleError = console.error;
+  console.error = (...args) => logs.push(args.join(" "));
+  try {
+    await assert.rejects(failed(validRequest.text, validRequest.voice, -15, 0), { status: 502 });
+  } finally {
+    console.error = priorConsoleError;
+    if (priorToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+    else process.env.TELEGRAM_BOT_TOKEN = priorToken;
+  }
+  const diagnostic = logs.join("\n");
+  assert.match(diagnostic, /argument --rate: expected one argument/);
+  for (const secret of [validRequest.text, "private-init-data", "private-api-key", "TEST_BOT_TOKEN_FOR_UNIT_TESTS"]) {
+    assert.equal(diagnostic.includes(secret), false);
+  }
   assert.deepEqual(await tempTtsDirs(), beforeDirs);
 });
 

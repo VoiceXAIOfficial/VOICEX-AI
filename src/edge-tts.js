@@ -50,6 +50,20 @@ function isMp3(audio) {
   return false;
 }
 
+function sanitizeStderr(stderr, text) {
+  let output = String(stderr || "").replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+  const secrets = [text, JSON.stringify(text).slice(1, -1), process.env.TELEGRAM_BOT_TOKEN];
+  for (const secret of secrets) {
+    if (secret) output = output.replaceAll(secret, "[redacted]");
+  }
+  return output
+    .replace(/\bauthorization\s*[:=]\s*[^\r\n]*/gi, "Authorization: [redacted]")
+    .replace(/\b(?:bearer|tma)\s+\S+/gi, "[redacted]")
+    .replace(/\b(bot[_-]?token|api[_-]?key|token|secret|password)\b(\s*[:=]\s*)[^\s,;]+/gi, "$1$2[redacted]")
+    .replace(/https?:\/\/[^/\s:@]+:[^@\s/]+@/gi, "https://[redacted]@")
+    .slice(-2048);
+}
+
 export function createEdgeTtsGenerator({
   edgeTtsBin = process.env.EDGE_TTS_BIN || "/opt/edge-tts/bin/edge-tts",
   ffmpegBin = process.env.FFMPEG_BIN || "ffmpeg",
@@ -73,8 +87,8 @@ export function createEdgeTtsGenerator({
       await run(edgeTtsBin, [
         "--voice", request.voice,
         "--text", request.text,
-        "--rate", rate,
-        "--pitch", pitchValue,
+        `--rate=${rate}`,
+        `--pitch=${pitchValue}`,
         "--write-media", output,
       ], { timeout: timeoutMs, maxBuffer: 1024 * 1024 });
 
@@ -99,7 +113,7 @@ export function createEdgeTtsGenerator({
         console.error("Edge TTS executable is unavailable.");
         throw new UserError("Edge TTS is not available on this server.", 503);
       }
-      console.error("Edge TTS generation failed.", error.code || "unknown");
+      console.error("Edge TTS generation failed.", error.code || "unknown", sanitizeStderr(error.stderr, request.text));
       throw new UserError("Edge TTS is temporarily unavailable. Please try again.", 502);
     } finally {
       await rm(dir, { recursive: true, force: true });
