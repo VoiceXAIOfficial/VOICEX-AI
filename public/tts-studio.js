@@ -312,10 +312,53 @@ export function mountTtsStudio({ container }) {
   const status = $("ttsStatus");
   const generateButton = $("ttsGenerate");
   const audio = $("ttsAudio");
+  const defaultPreviewButton = $("ttsVoicePreview");
+  const adjustedPreviewButton = $("ttsAdjustedPreview");
+  const previewAudio = document.createElement("audio");
+  previewAudio.preload = "none";
   let audioUrl = null;
+  let previewAudioUrl = null;
   let generating = false;
   let disposed = false;
   let generationController = null;
+  let previewController = null;
+  let previewLoadingMode = null;
+  let previewLoadedMode = null;
+  let previewLoadedKey = null;
+  let previewSeq = 0;
+
+  const PREVIEW_META = {
+    default: {
+      button: defaultPreviewButton,
+      statusId: "ttsVoicePreviewStatus",
+      idleLabel: "🔊 နမူနာ နားထောင်မည်",
+      loadingLabel: "⏳ နမူနာ ဖန်တီးနေသည်...",
+      pauseLabel: "⏸ နမူနာ ရပ်မည်",
+    },
+    adjusted: {
+      button: adjustedPreviewButton,
+      statusId: "ttsAdjustedPreviewStatus",
+      idleLabel: "🔊 ချိန်ညှိထားသော အသံနမူနာ နားထောင်မည်",
+      loadingLabel: "⏳ နမူနာ ဖန်တီးနေသည်...",
+      pauseLabel: "⏸ ချိန်ညှိထားသော အသံနမူနာ ရပ်မည်",
+    },
+  };
+
+  function authHeaders(extra = {}) {
+    return {
+      Authorization: `tma ${window.Telegram?.WebApp?.initData || ""}`,
+      ...extra,
+    };
+  }
+
+  async function isValidMp3Blob(blob) {
+    if (!blob || !blob.size) return false;
+    const prefix = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
+    return prefix.length >= 3 && (
+      String.fromCharCode(...prefix.subarray(0, 3)) === "ID3" ||
+      prefix.some((byte, index) => byte === 0xff && (prefix[index + 1] & 0xe0) === 0xe0)
+    );
+  }
 
   function clearAudio() {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -325,6 +368,74 @@ export function mountTtsStudio({ container }) {
     audio.load();
     result.hidden = true;
   }
+
+  function setPreviewStatus(mode, message) {
+    const el = $(PREVIEW_META[mode].statusId);
+    el.textContent = message;
+    el.hidden = !message;
+    if (message) el.scrollIntoView({ block: "nearest" });
+  }
+
+  function clearPreviewStatuses() {
+    setPreviewStatus("default", "");
+    setPreviewStatus("adjusted", "");
+  }
+
+  function updatePreviewButtons() {
+    const isPlaying = Boolean(previewAudioUrl) && !previewAudio.paused && !previewAudio.ended;
+    for (const mode of ["default", "adjusted"]) {
+      const meta = PREVIEW_META[mode];
+      const loading = previewLoadingMode === mode;
+      const playingThis = isPlaying && previewLoadedMode === mode;
+      meta.button.disabled = generating || loading;
+      meta.button.setAttribute("aria-busy", String(loading));
+      meta.button.setAttribute("aria-pressed", String(playingThis));
+      meta.button.textContent = loading
+        ? meta.loadingLabel
+        : playingThis
+          ? meta.pauseLabel
+          : meta.idleLabel;
+    }
+  }
+
+  function clearPreviewAudio() {
+    if (previewAudioUrl) URL.revokeObjectURL(previewAudioUrl);
+    previewAudioUrl = null;
+    previewLoadedMode = null;
+    previewLoadedKey = null;
+    previewAudio.pause();
+    previewAudio.removeAttribute("src");
+    previewAudio.load();
+    updatePreviewButtons();
+  }
+
+  function cancelAndClearPreview({ clearStatus = false } = {}) {
+    previewSeq++;
+    previewController?.abort();
+    previewController = null;
+    previewLoadingMode = null;
+    clearPreviewAudio();
+    if (clearStatus) clearPreviewStatuses();
+  }
+
+  previewAudio.addEventListener("play", () => {
+    audio.pause();
+    updatePreviewButtons();
+  });
+  previewAudio.addEventListener("pause", updatePreviewButtons);
+  previewAudio.addEventListener("ended", () => {
+    updatePreviewButtons();
+    if (previewLoadedMode) setPreviewStatus(previewLoadedMode, "");
+  });
+  previewAudio.addEventListener("error", () => {
+    if (!previewAudioUrl || disposed) return;
+    const mode = previewLoadedMode || "default";
+    clearPreviewAudio();
+    setPreviewStatus(mode, "အသံနမူနာကို ဖွင့်၍မရပါ။ နောက်တစ်ကြိမ် ကြိုးစားပါ။");
+  });
+  audio.addEventListener("play", () => {
+    if (!previewAudio.paused) previewAudio.pause();
+  });
 
   $("ttsWav").disabled = true;
   $("ttsTelegram").disabled = true;
@@ -343,7 +454,7 @@ export function mountTtsStudio({ container }) {
     text, $("ttsSample"), $("ttsClear"), $("ttsVoice"),
     $("ttsSpeedMinus"), $("ttsSpeed"), $("ttsSpeedPlus"),
     $("ttsPitchMinus"), $("ttsPitch"), $("ttsPitchPlus"),
-    $("ttsVoicePreview"), $("ttsAdjustedPreview"),
+    defaultPreviewButton, adjustedPreviewButton,
   ];
 
   function setGenerating(value) {
@@ -352,12 +463,115 @@ export function mountTtsStudio({ container }) {
     generateButton.setAttribute("aria-busy", String(value));
     generateButton.textContent = value ? "⏳ အသံဖန်တီးနေသည်..." : "🎙️ အသံ ထုတ်မည်";
     generationControls.forEach((control) => { control.disabled = value; });
+    updatePreviewButtons();
   }
 
   function clearPreviousGeneration() {
     if (!generating) {
       clearAudio();
       setStatus("");
+    }
+  }
+
+  function previewKey(mode) {
+    const voice = $("ttsVoice").value;
+    if (mode === "default") return `default:${voice}`;
+    return `adjusted:${voice}:${Number($("ttsSpeed").value)}:${Number($("ttsPitch").value)}`;
+  }
+
+  function handlePreviewSettingsChange(affectedMode) {
+    if (previewLoadingMode === affectedMode || affectedMode === "all") {
+      cancelAndClearPreview({ clearStatus: true });
+      return;
+    }
+    if (previewLoadedMode === affectedMode) {
+      clearPreviewAudio();
+      setPreviewStatus(affectedMode, "");
+    }
+  }
+
+  async function playPreview(mode) {
+    if (generating || previewLoadingMode === mode) return;
+    const key = previewKey(mode);
+    const voice = $("ttsVoice").value;
+    const speed = mode === "default" ? 0 : Number($("ttsSpeed").value);
+    const pitch = mode === "default" ? 0 : Number($("ttsPitch").value);
+
+    if (previewLoadedMode === mode && previewLoadedKey === key && previewAudioUrl) {
+      if (!previewAudio.paused && !previewAudio.ended) {
+        previewAudio.pause();
+        setPreviewStatus(mode, "");
+      } else {
+        audio.pause();
+        try {
+          await previewAudio.play();
+          setPreviewStatus(mode, "အသံနမူနာ ဖွင့်နေပါတယ်။");
+        } catch {
+          setPreviewStatus(mode, "အသံဖွင့်ရန် ခလုတ်ကို ထပ်နှိပ်ပါ။");
+        }
+      }
+      updatePreviewButtons();
+      return;
+    }
+
+    cancelAndClearPreview({ clearStatus: true });
+    audio.pause();
+
+    const seq = ++previewSeq;
+    const controller = new AbortController();
+    previewController = controller;
+    previewLoadingMode = mode;
+    updatePreviewButtons();
+    setPreviewStatus(mode, "အသံနမူနာ ဖန်တီးနေပါတယ်။ ခဏစောင့်ပေးပါ။");
+
+    try {
+      const response = await fetch("/api/tts/preview", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        signal: controller.signal,
+        body: JSON.stringify({ mode, voice, speed, pitch }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || "အသံနမူနာ ဖန်တီး၍မရပါ။ နောက်တစ်ကြိမ် ကြိုးစားပါ။");
+      }
+      if (!response.headers.get("content-type")?.toLowerCase().startsWith("audio/mpeg")) {
+        throw new Error("Server မှ MP3 အသံနမူနာ မရရှိပါ။");
+      }
+      const blob = await response.blob();
+      if (!(await isValidMp3Blob(blob))) {
+        throw new Error("ရရှိလာသော အသံနမူနာ MP3 ဖိုင်သည် ဖွင့်၍မရပါ။");
+      }
+      if (disposed || seq !== previewSeq) return;
+
+      previewAudioUrl = URL.createObjectURL(blob);
+      previewLoadedMode = mode;
+      previewLoadedKey = key;
+      previewAudio.src = previewAudioUrl;
+      previewAudio.load();
+      previewLoadingMode = null;
+      previewController = null;
+      updatePreviewButtons();
+
+      try {
+        await previewAudio.play();
+        if (!disposed && seq === previewSeq) setPreviewStatus(mode, "အသံနမူနာ ဖွင့်နေပါတယ်။");
+      } catch {
+        if (!disposed && seq === previewSeq) setPreviewStatus(mode, "အသံနမူနာ အဆင်သင့်ဖြစ်ပါပြီ။ နားထောင်ရန် ထပ်နှိပ်ပါ။");
+      }
+    } catch (error) {
+      if (disposed || seq !== previewSeq) return;
+      if (error?.name === "AbortError") return;
+      clearPreviewAudio();
+      setPreviewStatus(mode, error instanceof TypeError
+        ? "ဆာဗာနှင့် ချိတ်ဆက်၍မရပါ။ အင်တာနက်ကို စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။"
+        : error.message || "အသံနမူနာ ဖန်တီး၍မရပါ။ နောက်တစ်ကြိမ် ကြိုးစားပါ။");
+    } finally {
+      if (seq === previewSeq) {
+        previewLoadingMode = null;
+        previewController = null;
+        if (!disposed) updatePreviewButtons();
+      }
     }
   }
 
@@ -389,17 +603,12 @@ export function mountTtsStudio({ container }) {
     status.textContent = "";
   };
 
-  function unavailablePreview(id) {
-    const message = "အသံနမူနာ backend မချိတ်ဆက်ရသေးသောကြောင့် ဖွင့်၍မရနိုင်သေးပါ။";
-    const previewStatus = $(id);
-    previewStatus.textContent = message;
-    previewStatus.hidden = false;
-    previewStatus.scrollIntoView({ block: "nearest" });
-  }
-
-  $("ttsVoicePreview").onclick = () => unavailablePreview("ttsVoicePreviewStatus");
-  $("ttsAdjustedPreview").onclick = () => unavailablePreview("ttsAdjustedPreviewStatus");
-  $("ttsVoice").addEventListener("change", clearPreviousGeneration);
+  defaultPreviewButton.onclick = () => { void playPreview("default"); };
+  adjustedPreviewButton.onclick = () => { void playPreview("adjusted"); };
+  $("ttsVoice").addEventListener("change", () => {
+    clearPreviousGeneration();
+    handlePreviewSettingsChange("all");
+  });
 
   function setupSlider(name, unit) {
     const input = $("tts" + name);
@@ -414,15 +623,20 @@ export function mountTtsStudio({ container }) {
     $("tts" + name + "Minus").onclick = () => {
       input.stepDown();
       update();
+      clearPreviousGeneration();
+      handlePreviewSettingsChange("adjusted");
     };
 
     $("tts" + name + "Plus").onclick = () => {
       input.stepUp();
       update();
+      clearPreviousGeneration();
+      handlePreviewSettingsChange("adjusted");
     };
 
     input.addEventListener("input", update);
     input.addEventListener("input", clearPreviousGeneration);
+    input.addEventListener("input", () => handlePreviewSettingsChange("adjusted"));
     update();
   }
 
@@ -431,6 +645,7 @@ export function mountTtsStudio({ container }) {
 
   generateButton.onclick = async () => {
     if (generating) return;
+    cancelAndClearPreview({ clearStatus: true });
     clearAudio();
     if (!text.value.trim()) {
       setStatus("အရင်ဆုံး စာသားထည့်ပါ။");
@@ -443,10 +658,7 @@ export function mountTtsStudio({ container }) {
     try {
       const response = await fetch("/api/tts/generate", {
         method: "POST",
-        headers: {
-          Authorization: `tma ${window.Telegram?.WebApp?.initData || ""}`,
-          "Content-Type": "application/json",
-        },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         signal: generationController.signal,
         body: JSON.stringify({
           text: text.value,
@@ -463,12 +675,7 @@ export function mountTtsStudio({ container }) {
         throw new Error("Server မှ MP3 အသံဖိုင် မရရှိပါ။");
       }
       const blob = await response.blob();
-      const prefix = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
-      const validHeader = prefix.length >= 3 && (
-        String.fromCharCode(...prefix.subarray(0, 3)) === "ID3" ||
-        prefix.some((byte, index) => byte === 0xff && (prefix[index + 1] & 0xe0) === 0xe0)
-      );
-      if (!blob.size || !validHeader) throw new Error("ရရှိလာသော MP3 ဖိုင်သည် ဖွင့်၍မရပါ။");
+      if (!(await isValidMp3Blob(blob))) throw new Error("ရရှိလာသော MP3 ဖိုင်သည် ဖွင့်၍မရပါ။");
 
       audioUrl = URL.createObjectURL(blob);
       audio.src = audioUrl;
@@ -477,7 +684,7 @@ export function mountTtsStudio({ container }) {
       setStatus("အသံဖိုင် အောင်မြင်စွာ ဖန်တီးပြီးပါပြီ။");
     } catch (error) {
       if (disposed) return;
-      console.error("TTS generation failed.", error);
+      console.error("TTS generation failed.", error?.name || "Error");
       clearAudio();
       setStatus(error instanceof TypeError
         ? "ဆာဗာနှင့် ချိတ်ဆက်၍မရပါ။ အင်တာနက်ကို စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။"
@@ -491,6 +698,7 @@ export function mountTtsStudio({ container }) {
   return () => {
     disposed = true;
     generationController?.abort();
+    cancelAndClearPreview();
     clearAudio();
   };
 }

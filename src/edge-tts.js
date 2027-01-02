@@ -41,6 +41,27 @@ export function validateEdgeTtsRequest(input) {
   };
 }
 
+export const PREVIEW_SAMPLE_TEXT = "မင်္ဂလာပါ။ VoiceX AI မှ ကြိုဆိုပါတယ်။ ဒါက မြန်မာအသံနမူနာ ဖြစ်ပါတယ်။";
+
+export function validateEdgeTtsPreviewRequest(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new UserError("Invalid TTS preview request.", 400);
+  }
+  const mode = input.mode;
+  if (mode !== "default" && mode !== "adjusted") {
+    throw new UserError("Invalid preview mode.", 400);
+  }
+  const speed = mode === "default" ? 0 : input.speed;
+  const pitch = mode === "default" ? 0 : input.pitch;
+  const validated = validateEdgeTtsRequest({
+    text: PREVIEW_SAMPLE_TEXT,
+    voice: input.voice,
+    speed,
+    pitch,
+  });
+  return { ...validated, mode };
+}
+
 function isMp3(audio) {
   if (audio.length < 128) return false;
   if (audio.subarray(0, 3).toString("latin1") === "ID3") return true;
