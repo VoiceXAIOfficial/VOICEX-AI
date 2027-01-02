@@ -1,5 +1,4 @@
 // VoiceX AI - TTS Studio UI
-// Phase 1: UI only. Backend integration pending.
 
 export function mountTtsStudio({ container }) {
   container.innerHTML = `
@@ -59,6 +58,9 @@ export function mountTtsStudio({ container }) {
         .tts-studio button:disabled {
           opacity: .48;
           cursor: not-allowed;
+        }
+        .tts-studio button[aria-busy="true"] {
+          cursor: progress;
         }
         .tts-studio button:focus-visible,
         .tts-studio select:focus-visible,
@@ -308,17 +310,60 @@ export function mountTtsStudio({ container }) {
   const text = $("ttsText");
   const result = $("ttsResult");
   const status = $("ttsStatus");
+  const generateButton = $("ttsGenerate");
+  const audio = $("ttsAudio");
+  let audioUrl = null;
+  let generating = false;
+  let disposed = false;
+  let generationController = null;
+
+  function clearAudio() {
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    audioUrl = null;
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    result.hidden = true;
+  }
+
   $("ttsWav").disabled = true;
   $("ttsTelegram").disabled = true;
+
+  function setStatus(message) {
+    status.textContent = message;
+    if (message) status.scrollIntoView({ block: "nearest" });
+  }
 
   function updateCount() {
     $("ttsCount").textContent =
       Array.from(text.value).length + " / 5000";
   }
 
+  const generationControls = [
+    text, $("ttsSample"), $("ttsClear"), $("ttsVoice"),
+    $("ttsSpeedMinus"), $("ttsSpeed"), $("ttsSpeedPlus"),
+    $("ttsPitchMinus"), $("ttsPitch"), $("ttsPitchPlus"),
+    $("ttsVoicePreview"), $("ttsAdjustedPreview"),
+  ];
+
+  function setGenerating(value) {
+    generating = value;
+    generateButton.disabled = value;
+    generateButton.setAttribute("aria-busy", String(value));
+    generateButton.textContent = value ? "⏳ အသံဖန်တီးနေသည်..." : "🎙️ အသံ ထုတ်မည်";
+    generationControls.forEach((control) => { control.disabled = value; });
+  }
+
+  function clearPreviousGeneration() {
+    if (!generating) {
+      clearAudio();
+      setStatus("");
+    }
+  }
+
   text.addEventListener("input", () => {
     updateCount();
-    result.hidden = true;
+    clearPreviousGeneration();
   });
 
   $("ttsSample").onclick = () => {
@@ -327,14 +372,13 @@ export function mountTtsStudio({ container }) {
       "မြန်မာဘာသာဖြင့် အသံထုတ်လုပ်မှုကို\n" +
       "စမ်းသပ်နေပါတယ်။";
     updateCount();
-    result.hidden = true;
+    clearPreviousGeneration();
   };
 
   $("ttsClear").onclick = () => {
     text.value = "";
     updateCount();
-    result.hidden = true;
-    status.textContent = "";
+    clearPreviousGeneration();
   };
 
   $("ttsEdge").onclick = () => {
@@ -355,6 +399,7 @@ export function mountTtsStudio({ container }) {
 
   $("ttsVoicePreview").onclick = () => unavailablePreview("ttsVoicePreviewStatus");
   $("ttsAdjustedPreview").onclick = () => unavailablePreview("ttsAdjustedPreviewStatus");
+  $("ttsVoice").addEventListener("change", clearPreviousGeneration);
 
   function setupSlider(name, unit) {
     const input = $("tts" + name);
@@ -377,24 +422,75 @@ export function mountTtsStudio({ container }) {
     };
 
     input.addEventListener("input", update);
+    input.addEventListener("input", clearPreviousGeneration);
     update();
   }
 
   setupSlider("Speed", "%");
   setupSlider("Pitch", " Hz");
 
-  $("ttsGenerate").onclick = () => {
-    result.hidden = true;
-
+  generateButton.onclick = async () => {
+    if (generating) return;
+    clearAudio();
     if (!text.value.trim()) {
-      status.textContent =
-        "အရင်ဆုံး စာသားထည့်ပါ။";
-      status.scrollIntoView({ block: "nearest" });
+      setStatus("အရင်ဆုံး စာသားထည့်ပါ။");
       return;
     }
 
-    status.textContent =
-      "Backend API မချိတ်ဆက်ရသေးသောကြောင့် အသံမထုတ်နိုင်သေးပါ။";
-    status.scrollIntoView({ block: "nearest" });
+    setGenerating(true);
+    generationController = new AbortController();
+    setStatus("အသံဖိုင် ဖန်တီးနေပါတယ်။ ခဏစောင့်ပေးပါ။");
+    try {
+      const response = await fetch("/api/tts/generate", {
+        method: "POST",
+        headers: {
+          Authorization: `tma ${window.Telegram?.WebApp?.initData || ""}`,
+          "Content-Type": "application/json",
+        },
+        signal: generationController.signal,
+        body: JSON.stringify({
+          text: text.value,
+          voice: $("ttsVoice").value,
+          speed: Number($("ttsSpeed").value),
+          pitch: Number($("ttsPitch").value),
+        }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || "အသံဖိုင် ဖန်တီး၍မရပါ။ နောက်တစ်ကြိမ် ကြိုးစားပါ။");
+      }
+      if (!response.headers.get("content-type")?.toLowerCase().startsWith("audio/mpeg")) {
+        throw new Error("Server မှ MP3 အသံဖိုင် မရရှိပါ။");
+      }
+      const blob = await response.blob();
+      const prefix = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
+      const validHeader = prefix.length >= 3 && (
+        String.fromCharCode(...prefix.subarray(0, 3)) === "ID3" ||
+        prefix.some((byte, index) => byte === 0xff && (prefix[index + 1] & 0xe0) === 0xe0)
+      );
+      if (!blob.size || !validHeader) throw new Error("ရရှိလာသော MP3 ဖိုင်သည် ဖွင့်၍မရပါ။");
+
+      audioUrl = URL.createObjectURL(blob);
+      audio.src = audioUrl;
+      audio.load();
+      result.hidden = false;
+      setStatus("အသံဖိုင် အောင်မြင်စွာ ဖန်တီးပြီးပါပြီ။");
+    } catch (error) {
+      if (disposed) return;
+      console.error("TTS generation failed.", error);
+      clearAudio();
+      setStatus(error instanceof TypeError
+        ? "ဆာဗာနှင့် ချိတ်ဆက်၍မရပါ။ အင်တာနက်ကို စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။"
+        : error.message || "အသံဖိုင် ဖန်တီး၍မရပါ။ နောက်တစ်ကြိမ် ကြိုးစားပါ။");
+    } finally {
+      generationController = null;
+      if (!disposed) setGenerating(false);
+    }
+  };
+
+  return () => {
+    disposed = true;
+    generationController?.abort();
+    clearAudio();
   };
 }

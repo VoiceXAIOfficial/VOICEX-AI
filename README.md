@@ -15,6 +15,12 @@ Choose a Myanmar voice and the original video language before uploading. Languag
 
 Users sign in with Telegram only: every API call carries Mini App `initData`, verified against the bot token. Each user sees only their own videos.
 
+## TTS Studio API
+
+`POST /api/tts/generate` requires the same Telegram `Authorization: tma <initData>` header as the other APIs. Send JSON with `text` (1–5000 Unicode code points), `voice` (`my-MM-ThihaNeural` or `my-MM-NilarNeural`), `speed` (-50 to +50 in 5% increments), and `pitch` (-20 to +20 Hz). A successful request returns the generated MP3 bytes as `audio/mpeg`; errors return JSON. Audio is delivered only in the authenticated response and is not stored under a public URL.
+
+Edge TTS generation runs the `edge-tts` executable installed by the Dockerfile, with FFmpeg decoding the result before it is returned. Each instance allows up to 10 generation requests per authenticated Telegram user per rolling 24 hours and at most 2 concurrent generations. These limits are in-memory and reset when an instance restarts; use the documented single Railway replica setting. The Phase 2 UI integrates generation only; voice previews, WAV conversion, and Telegram sending remain unavailable until their separate phases.
+
 ## Deploy on Railway
 
 1. Create a service from this repository (the Dockerfile is picked up automatically) and generate a public domain.
